@@ -11,7 +11,8 @@ struct LiveScribeApp: App {
             TranscriptView().environmentObject(model)
         }
         .defaultSize(width: 760, height: 560)
-        .windowToolbarStyle(.unified)
+        // Without the title, all toolbar buttons fit in a small window.
+        .windowToolbarStyle(.unified(showsTitle: false))
         .commands {
             CommandGroup(replacing: .saveItem) {
                 Button("Save Transcript…") { model.export(times: showTimes) }

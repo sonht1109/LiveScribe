@@ -17,7 +17,6 @@ struct TranscriptView: View {
     @State private var confirmClear = false
     @State private var pointerInside = false
     @State private var compact = false
-    @State private var narrow = false
 
     private var theme: Theme { reduceTransparency ? .solid : chosenTheme }
 
@@ -50,12 +49,10 @@ struct TranscriptView: View {
                 ThemeBackground(theme: theme, strength: strength)
                     .ignoresSafeArea()
                     .onGeometryChange(for: Bool.self) { $0.size.width < 440 || $0.size.height < 260 } action: { compact = $0 }
-                    // The title and all toolbar buttons do not fit together.
-                    .onGeometryChange(for: Bool.self) { $0.size.width < 580 } action: { narrow = $0 }
             }
             .background {
                 WindowStyler(
-                    onTop: keepOnTop, theme: theme, hideTitle: compact || narrow, hideTitleBar: hideControls,
+                    onTop: keepOnTop, theme: theme, hideTitleBar: hideControls,
                     pointerInside: $pointerInside
                 )
                 .ignoresSafeArea()
