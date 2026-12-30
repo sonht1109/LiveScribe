@@ -175,6 +175,9 @@ struct TranscriptView: View {
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
+            // The first items stay visible in a small window.
+            Toggle("Keep on Top", systemImage: "pin", isOn: $keepOnTop)
+                .help("Keep this window above other windows")
             Button("Copy All", systemImage: "doc.on.doc") { model.copy(times: showTimes) }
                 .help("Copy all final text")
                 .disabled(model.lines.isEmpty)
@@ -194,7 +197,6 @@ struct TranscriptView: View {
                 }
                 Divider()
                 Toggle("Focus Mode", isOn: $focusMode)
-                Toggle("Keep on Top", isOn: $keepOnTop)
                 Divider()
                 Button("Settings…") { openSettings() }
             }
