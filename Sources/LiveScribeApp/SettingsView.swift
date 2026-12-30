@@ -10,9 +10,11 @@ struct SettingsView: View {
     var body: some View {
         TabView(selection: $tab) {
             GeneralSettings()
+                .background(NoInitialFocus())
                 .tabItem { Label("General", systemImage: "gearshape") }
                 .tag(SettingsTab.general)
             AppearanceSettings()
+                .background(NoInitialFocus())
                 .tabItem { Label("Appearance", systemImage: "paintpalette") }
                 .tag(SettingsTab.appearance)
             ModelSettings()

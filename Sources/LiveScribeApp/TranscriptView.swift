@@ -137,7 +137,7 @@ struct TranscriptView: View {
 
     private func row(time: Date?, text: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: textSize * 0.7) {
-            if showTimes, !tight {
+            if showTimes {
                 // The hidden text keeps the column as wide as the longest time in the user's time format.
                 Text(Self.longestTime)
                     .hidden()
@@ -219,6 +219,28 @@ struct TranscriptView: View {
 private struct FollowingScrollView<Content: View>: View {
     @ViewBuilder let content: Content
     @State private var following = true
+    @State private var input = UserInput()
+
+    /// Keeps the time of the last input that can scroll. It is a class, so that an input does not draw the view again.
+    private final class UserInput {
+        private var last = -Double.infinity
+        private var monitor: Any?
+
+        var isRecent: Bool { ProcessInfo.processInfo.systemUptime - last < 0.5 }
+
+        func start() {
+            guard monitor == nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel, .leftMouseDown, .leftMouseDragged, .keyDown]) { [weak self] event in
+                self?.last = ProcessInfo.processInfo.systemUptime
+                return event
+            }
+        }
+
+        func stop() {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+        }
+    }
 
     private struct Position: Equatable {
         var height: CGFloat
@@ -240,16 +262,19 @@ private struct FollowingScrollView<Content: View>: View {
             }
             .defaultScrollAnchor(.bottom)
         }
+        .onAppear { input.start() }
+        .onDisappear { input.stop() }
     }
 
     private func follow(_ old: Position, _ new: Position, _ reader: ScrollViewProxy) {
-        let resized = old.visible.size != new.visible.size
-        if !resized, new.visible.minY < old.visible.minY - 1 {
-            following = new.atEnd
-        } else if new.atEnd {
+        // A new size also moves the text, sometimes later. So a move up is from the user only soon after an input.
+        let resized = old.visible.size != new.visible.size || old.height != new.height
+        if new.atEnd {
             following = true
+        } else if !resized, new.visible.minY < old.visible.minY - 1, input.isRecent {
+            following = false
         }
-        if following, resized || old.height != new.height { reader.scrollTo("content", anchor: .bottom) }
+        if following, !new.atEnd || resized { reader.scrollTo("content", anchor: .bottom) }
     }
 }
 
@@ -411,9 +436,9 @@ private struct LevelMeter: View {
     }
 }
 
-/// With keyboard navigation on, macOS gives focus to the first menu and draws a ring on it.
+/// With keyboard navigation on, macOS gives focus to the first control and draws a ring on it.
 /// `focusEffectDisabled` has no effect on an AppKit menu, so this clears the first focus. The Tab key still works.
-private struct NoInitialFocus: NSViewRepresentable {
+struct NoInitialFocus: NSViewRepresentable {
     func makeNSView(context: Context) -> NSView { FocusView() }
     func updateNSView(_ view: NSView, context: Context) {}
 
@@ -424,15 +449,21 @@ private struct NoInitialFocus: NSViewRepresentable {
             super.viewDidMoveToWindow()
             stopObserving()
             guard let window else { return }
+            // A settings tab comes into a window that is already open.
+            if window.isKeyWindow { clearFocus() }
             observer = NotificationCenter.default.addObserver(
                 forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main
             ) { [weak self] _ in
                 MainActor.assumeIsolated {
                     self?.stopObserving()
-                    // SwiftUI sets the focus after this notification.
-                    DispatchQueue.main.async { self?.window?.makeFirstResponder(nil) }
+                    self?.clearFocus()
                 }
             }
+        }
+
+        private func clearFocus() {
+            // SwiftUI sets the focus first.
+            DispatchQueue.main.async { [weak self] in self?.window?.makeFirstResponder(nil) }
         }
 
         private func stopObserving() {
