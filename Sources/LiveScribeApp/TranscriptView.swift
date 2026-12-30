@@ -21,6 +21,7 @@ struct TranscriptView: View {
             .toolbar { toolbar }
             .navigationTitle("LiveScribe")
             .background(WindowLevel(onTop: keepOnTop))
+            .background(NoInitialFocus())
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                 model.refresh()
             }
@@ -301,5 +302,36 @@ private struct WindowLevel: NSViewRepresentable {
     func updateNSView(_ view: NSView, context: Context) {
         // The view has no window before the first layout.
         DispatchQueue.main.async { view.window?.level = onTop ? .floating : .normal }
+    }
+}
+
+/// With keyboard navigation on, macOS gives focus to the first menu and draws a ring on it.
+/// `focusEffectDisabled` has no effect on an AppKit menu, so this clears the first focus. The Tab key still works.
+private struct NoInitialFocus: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { FocusView() }
+    func updateNSView(_ view: NSView, context: Context) {}
+
+    private final class FocusView: NSView {
+        private var observer: NSObjectProtocol?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            stopObserving()
+            guard let window else { return }
+            observer = NotificationCenter.default.addObserver(
+                forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.stopObserving()
+                    // SwiftUI sets the focus after this notification.
+                    DispatchQueue.main.async { self?.window?.makeFirstResponder(nil) }
+                }
+            }
+        }
+
+        private func stopObserving() {
+            if let observer { NotificationCenter.default.removeObserver(observer) }
+            observer = nil
+        }
     }
 }
