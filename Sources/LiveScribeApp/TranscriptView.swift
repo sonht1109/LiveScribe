@@ -117,7 +117,7 @@ struct TranscriptView: View {
                 }
             }
             .frame(maxWidth: 820, alignment: .leading)
-            .padding(.horizontal, tight ? 20 : 28)
+            .padding(.horizontal, 20)
             .padding(.vertical, tight ? 14 : 24)
             .frame(maxWidth: .infinity)
         }
@@ -132,13 +132,21 @@ struct TranscriptView: View {
         }
     }
 
+    private static let longestTime = Calendar.current.date(from: DateComponents(hour: 22, minute: 58, second: 58))!
+        .formatted(date: .omitted, time: .standard)
+
     private func row(time: Date?, text: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 16) {
+        HStack(alignment: .firstTextBaseline, spacing: textSize * 0.7) {
             if showTimes, !tight {
-                Text(time?.formatted(date: .omitted, time: .standard) ?? "now")
-                    .font(.system(size: 11).monospacedDigit())
-                    .foregroundStyle(theme == .solid ? .tertiary : .secondary)
-                    .frame(width: 72, alignment: .trailing)
+                // The hidden text keeps the column as wide as the longest time in the user's time format.
+                Text(Self.longestTime)
+                    .hidden()
+                    .overlay(alignment: .leadingFirstTextBaseline) {
+                        Text(time?.formatted(date: .omitted, time: .standard) ?? "now")
+                            .foregroundStyle(theme == .solid ? .tertiary : .secondary)
+                    }
+                    .font(.system(size: max(10, textSize * 0.62)).monospacedDigit())
+                    .fixedSize()
             }
             Text(text)
                 .font(.system(size: textSize))
