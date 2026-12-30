@@ -17,6 +17,7 @@ struct TranscriptView: View {
     @State private var confirmClear = false
     @State private var pointerInside = false
     @State private var compact = false
+    @State private var narrow = false
 
     private var theme: Theme { reduceTransparency ? .solid : chosenTheme }
 
@@ -49,10 +50,12 @@ struct TranscriptView: View {
                 ThemeBackground(theme: theme, strength: strength)
                     .ignoresSafeArea()
                     .onGeometryChange(for: Bool.self) { $0.size.width < 440 || $0.size.height < 260 } action: { compact = $0 }
+                    // The title and all toolbar buttons do not fit together.
+                    .onGeometryChange(for: Bool.self) { $0.size.width < 580 } action: { narrow = $0 }
             }
             .background {
                 WindowStyler(
-                    onTop: keepOnTop, theme: theme, hideTitle: compact, hideTitleBar: hideControls,
+                    onTop: keepOnTop, theme: theme, hideTitle: compact || narrow, hideTitleBar: hideControls,
                     pointerInside: $pointerInside
                 )
                 .ignoresSafeArea()
@@ -186,6 +189,8 @@ struct TranscriptView: View {
             // The first items stay visible in a small window.
             Toggle("Keep on Top", systemImage: "pin", isOn: $keepOnTop)
                 .help("Keep this window above other windows")
+            Button("Settings", systemImage: "gearshape") { openSettings() }
+                .help("Open the settings (Cmd-,)")
             Button("Copy All", systemImage: "doc.on.doc") { model.copy(times: showTimes) }
                 .help("Copy all final text")
                 .disabled(model.lines.isEmpty)
@@ -205,8 +210,6 @@ struct TranscriptView: View {
                 }
                 Divider()
                 Toggle("Focus Mode", isOn: $focusMode)
-                Divider()
-                Button("Settings…") { openSettings() }
             }
             .tint(.primary)
             .help("Change the theme and the window")

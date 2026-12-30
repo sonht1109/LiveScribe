@@ -146,6 +146,7 @@ struct WindowStyler: NSViewRepresentable {
         var style: WindowStyler?
         var onPointer: (Bool) -> Void = { _ in }
         private var menuOpen = false
+        private var titleObserver: NSKeyValueObservation?
 
         override init(frame: NSRect) {
             super.init(frame: frame)
@@ -172,13 +173,25 @@ struct WindowStyler: NSViewRepresentable {
             } else {
                 window.collectionBehavior.remove(.canJoinAllSpaces)
             }
-            window.titleVisibility = style.hideTitle ? .hidden : .visible
+            updateTitle(window)
+            // SwiftUI shows the title again when it changes the toolbar.
+            if titleObserver == nil {
+                titleObserver = window.observe(\.titleVisibility) { [weak self] window, _ in
+                    DispatchQueue.main.async { self?.updateTitle(window) }
+                }
+            }
             window.isOpaque = style.theme == .solid
             window.backgroundColor = style.theme == .solid ? .textBackgroundColor : .clear
             // On a transparent window, macOS also draws a shadow around each letter.
             window.hasShadow = style.theme != .clear
             let titleBar = window.standardWindowButton(.closeButton)?.superview?.superview
             titleBar?.animator().alphaValue = style.hideTitleBar ? 0 : 1
+        }
+
+        private func updateTitle(_ window: NSWindow) {
+            guard let style else { return }
+            let wanted: NSWindow.TitleVisibility = style.hideTitle ? .hidden : .visible
+            if window.titleVisibility != wanted { window.titleVisibility = wanted }
         }
 
         override func updateTrackingAreas() {
