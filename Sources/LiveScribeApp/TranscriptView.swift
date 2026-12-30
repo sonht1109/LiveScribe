@@ -8,19 +8,57 @@ struct TranscriptView: View {
     @AppStorage("textSize") private var textSize = 18.0
     @AppStorage("showTimes") private var showTimes = true
     @AppStorage("keepOnTop") private var keepOnTop = false
+    @AppStorage("theme") private var chosenTheme = Theme.standard
+    @AppStorage("backgroundStrength") private var strength = 0.5
+    @AppStorage("appearance") private var appearance = Appearance.system
+    @AppStorage("accent") private var accent = Accent.system
+    @AppStorage("focusMode") private var focusMode = false
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var confirmClear = false
+    @State private var pointerInside = false
+    @State private var compact = false
+
+    private var theme: Theme { reduceTransparency ? .solid : chosenTheme }
+
+    private var listening: Bool { model.phase == .listening }
+
+    /// Focus mode shows only the newest text. The pointer brings the other parts back.
+    private var focused: Bool { focusMode && listening && !pointerInside }
+
+    /// A small window has no space for text and controls together.
+    private var hideControls: Bool { (focusMode || compact) && listening && !pointerInside }
+
+    /// The text uses the full height of a small window.
+    private var captionsOnly: Bool { compact && hideControls }
 
     var body: some View {
         content
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(nsColor: .textBackgroundColor))
-            .safeAreaInset(edge: .bottom) { ControlBar().padding(16) }
+            .ignoresSafeArea(edges: captionsOnly ? .top : [])
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if !captionsOnly { ControlBar().padding(compact ? 8 : 16).opacity(hideControls ? 0 : 1) }
+            }
             .overlay(alignment: .top) { noticeBanner }
             .animation(.snappy, value: model.notice)
-            .frame(minWidth: 460, minHeight: 320)
+            .animation(.easeInOut(duration: 0.25), value: hideControls)
+            .frame(minWidth: 280, minHeight: 120 - 52)
             .toolbar { toolbar }
             .navigationTitle("LiveScribe")
-            .background(WindowLevel(onTop: keepOnTop))
+            .toolbarBackground(.hidden, for: .windowToolbar)
+            .background {
+                ThemeBackground(theme: theme, strength: strength)
+                    .ignoresSafeArea()
+                    .onGeometryChange(for: Bool.self) { $0.size.width < 440 || $0.size.height < 260 } action: { compact = $0 }
+            }
+            .background {
+                WindowStyler(
+                    onTop: keepOnTop, theme: theme, hideTitle: compact, hideTitleBar: hideControls,
+                    pointerInside: $pointerInside
+                )
+                .ignoresSafeArea()
+            }
+            .tint(accent.color)
+            .onChange(of: appearance, initial: true) { appearance.apply() }
             .background(NoInitialFocus())
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                 model.refresh()
@@ -33,7 +71,14 @@ struct TranscriptView: View {
     }
 
     @ViewBuilder private var content: some View {
-        if model.languages.isEmpty {
+        if compact, model.languages.isEmpty {
+            Button("Add a Language…") {
+                settingsTab = .models
+                openSettings()
+            }
+        } else if compact, model.lines.isEmpty, model.liveText.isEmpty {
+            Text(listening ? "Listening…" : "Ready").font(.title3).foregroundStyle(.secondary)
+        } else if model.languages.isEmpty {
             ContentUnavailableView {
                 Label("Add a language", systemImage: "character.bubble")
             } description: {
@@ -61,33 +106,44 @@ struct TranscriptView: View {
     }
 
     private var transcript: some View {
-        ScrollView {
+        FollowingScrollView {
             LazyVStack(alignment: .leading, spacing: textSize * 0.7) {
-                ForEach(model.lines) { row(time: $0.time, text: $0.text) }
+                ForEach(model.lines) { line in
+                    let newest = model.liveText.isEmpty && line.id == model.lines.last?.id
+                    row(time: line.time, text: line.text).opacity(focused && !newest ? 0.4 : 1)
+                }
                 if !model.liveText.isEmpty {
-                    row(time: nil, text: model.liveText).foregroundStyle(.secondary)
+                    row(time: nil, text: model.liveText).foregroundStyle(focused || captionsOnly ? .primary : .secondary)
                 }
             }
             .frame(maxWidth: 820, alignment: .leading)
-            .padding(.horizontal, 28)
-            .padding(.vertical, 24)
+            .padding(.horizontal, compact ? 16 : 28)
+            .padding(.vertical, compact ? 12 : 24)
             .frame(maxWidth: .infinity)
         }
-        // Follows new text, but not when the user scrolls up.
-        .defaultScrollAnchor(.bottom)
+        .scrollIndicators(captionsOnly ? .hidden : .automatic)
+        // The title bar and the control bar are see-through, so the text must fade before them.
+        .mask {
+            VStack(spacing: 0) {
+                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: compact ? 12 : 20)
+                Color.black
+                LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 10)
+            }
+        }
     }
 
     private func row(time: Date?, text: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 16) {
-            if showTimes {
+            if showTimes, !compact {
                 Text(time?.formatted(date: .omitted, time: .standard) ?? "now")
                     .font(.system(size: 11).monospacedDigit())
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(theme == .solid ? .tertiary : .secondary)
                     .frame(width: 72, alignment: .trailing)
             }
             Text(text)
                 .font(.system(size: textSize))
                 .lineSpacing(textSize * 0.25)
+                .shadow(color: theme == .clear ? Color(nsColor: .textBackgroundColor) : .clear, radius: 3)
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -101,7 +157,7 @@ struct TranscriptView: View {
                 Text(notice.text).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 8)
                 if let page = notice.settingsPage {
-                    Button("Open System Settings") { NSWorkspace.shared.open(page) }
+                    Button(compact ? "Settings" : "Open System Settings") { NSWorkspace.shared.open(page) }
                 }
                 Button("Close", systemImage: "xmark") { model.notice = nil }
                     .labelStyle(.iconOnly)
@@ -110,8 +166,7 @@ struct TranscriptView: View {
             }
             .font(.callout)
             .padding(12)
-            .background(.regularMaterial, in: .rect(cornerRadius: 12))
-            .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(.separator) }
+            .floatingSurface(cornerRadius: 12)
             .frame(maxWidth: 640)
             .padding(12)
             .transition(.move(edge: .top).combined(with: .opacity))
@@ -129,42 +184,93 @@ struct TranscriptView: View {
             Button("Clear", systemImage: "trash") { confirmClear = true }
                 .help("Clear the transcript")
                 .disabled(model.lines.isEmpty)
-            Toggle("Keep on Top", systemImage: "pin", isOn: $keepOnTop)
-                .help("Keep this window above other windows")
-            Button("Settings", systemImage: "gearshape") { openSettings() }
-                .help("Open the settings")
+            Menu("View", systemImage: "paintpalette") {
+                Picker("Theme", selection: $chosenTheme) {
+                    ForEach(Theme.available) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.inline)
+                Picker("Appearance", selection: $appearance) {
+                    ForEach(Appearance.allCases) { Text($0.title).tag($0) }
+                }
+                Divider()
+                Toggle("Focus Mode", isOn: $focusMode)
+                Toggle("Keep on Top", isOn: $keepOnTop)
+                Divider()
+                Button("Settings…") { openSettings() }
+            }
+            .tint(.primary)
+            .help("Change the theme and the window")
         }
+    }
+}
+
+/// Shows the end of the content after new text or a new window size, but not when the user scrolls up.
+/// `defaultScrollAnchor` alone loses the end when the window becomes smaller.
+private struct FollowingScrollView<Content: View>: View {
+    @ViewBuilder let content: Content
+    @State private var following = true
+
+    private struct Position: Equatable {
+        var height: CGFloat
+        var visible: CGRect
+        var atEnd: Bool { height - visible.maxY < 24 }
+    }
+
+    var body: some View {
+        ScrollViewReader { reader in
+            ScrollView {
+                content
+                    .id("content")
+                    .background {
+                        GeometryReader { proxy in
+                            let position = Position(height: proxy.size.height, visible: proxy.bounds(of: .scrollView) ?? .zero)
+                            Color.clear.onChange(of: position) { old, new in follow(old, new, reader) }
+                        }
+                    }
+            }
+            .defaultScrollAnchor(.bottom)
+        }
+    }
+
+    private func follow(_ old: Position, _ new: Position, _ reader: ScrollViewProxy) {
+        let resized = old.visible.size != new.visible.size
+        if !resized, new.visible.minY < old.visible.minY - 1 {
+            following = new.atEnd
+        } else if new.atEnd {
+            following = true
+        }
+        if following, resized || old.height != new.height { reader.scrollTo("content", anchor: .bottom) }
     }
 }
 
 /// Source, language, sound level, and the Start button.
 private struct ControlBar: View {
     @EnvironmentObject private var model: AppModel
+    @AppStorage("accent") private var accent = Accent.system
 
     var body: some View {
-        // In a small window, first hide the sound level, then the menu titles.
+        // In a small window, first hide the sound level, then the menu titles, then the timer.
         ViewThatFits(in: .horizontal) {
             bar(showLevel: true, showTitles: true)
             bar(showLevel: false, showTitles: true)
             bar(showLevel: false, showTitles: false)
+            bar(showLevel: false, showTitles: false, showTimer: false)
         }
         .padding(.leading, 18)
         .padding(.trailing, 8)
         .padding(.vertical, 8)
-        .background(.regularMaterial, in: .rect(cornerRadius: 18))
-        .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(Color.primary.opacity(0.12)) }
-        .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
+        .floatingSurface(cornerRadius: 24)
         .frame(maxWidth: 640)
     }
 
-    private func bar(showLevel: Bool, showTitles: Bool) -> some View {
+    private func bar(showLevel: Bool, showTitles: Bool, showTimer: Bool = true) -> some View {
         HStack(spacing: 14) {
             SourceMenu(showTitle: showTitles)
             LanguageMenu(showTitle: showTitles)
             Spacer(minLength: 0)
             if model.phase == .listening {
                 if showLevel { LevelMeter(levels: model.levels) }
-                if let start = model.startedAt {
+                if showTimer, let start = model.startedAt {
                     Text(start, style: .timer).monospacedDigit().foregroundStyle(.secondary).fixedSize()
                 }
             }
@@ -181,7 +287,7 @@ private struct ControlBar: View {
             .buttonStyle(.borderedProminent)
             .buttonBorderShape(.capsule)
             .controlSize(.large)
-            .tint(model.phase == .listening ? .red : .accentColor)
+            .tint(model.phase == .listening ? .red : accent.color)
             .disabled(model.phase == .starting || model.phase == .stopping || model.language == nil)
         }
     }
@@ -218,6 +324,7 @@ private struct SourceMenu: View {
             MenuLabel(title: model.sourceLabel, icon: icon, showTitle: showTitle)
         }
         .menuStyle(.borderlessButton)
+        .tint(.primary)
         .fixedSize()
         .help("The sound to change to text")
     }
@@ -251,6 +358,7 @@ private struct LanguageMenu: View {
             MenuLabel(title: model.language.map(model.label) ?? "No language", icon: "character.bubble", showTitle: showTitle)
         }
         .menuStyle(.borderlessButton)
+        .tint(.primary)
         .fixedSize()
         .help("The language of the speech")
     }
@@ -290,18 +398,6 @@ private struct LevelMeter: View {
         .frame(height: 22)
         .animation(.linear(duration: 0.1), value: levels)
         .accessibilityLabel("Sound level")
-    }
-}
-
-/// SwiftUI has no window level for macOS 14, so this sets it with AppKit.
-private struct WindowLevel: NSViewRepresentable {
-    let onTop: Bool
-
-    func makeNSView(context: Context) -> NSView { NSView() }
-
-    func updateNSView(_ view: NSView, context: Context) {
-        // The view has no window before the first layout.
-        DispatchQueue.main.async { view.window?.level = onTop ? .floating : .normal }
     }
 }
 

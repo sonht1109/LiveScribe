@@ -4,6 +4,7 @@ import SwiftUI
 struct LiveScribeApp: App {
     @StateObject private var model = AppModel()
     @AppStorage("showTimes") private var showTimes = true
+    @AppStorage("focusMode") private var focusMode = false
 
     var body: some Scene {
         Window("LiveScribe", id: "main") {
@@ -16,6 +17,9 @@ struct LiveScribeApp: App {
                 Button("Save Transcript…") { model.export(times: showTimes) }
                     .keyboardShortcut("s")
                     .disabled(model.lines.isEmpty)
+            }
+            CommandGroup(before: .toolbar) {
+                Toggle("Focus Mode", isOn: $focusMode).keyboardShortcut("f", modifiers: [.command, .shift])
             }
             CommandMenu("Transcript") {
                 Button(model.phase == .listening ? "Stop" : "Start") { model.toggle() }

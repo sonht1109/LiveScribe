@@ -41,6 +41,7 @@ final class AppModel: ObservableObject {
     }
     @Published var languageID: String? { didSet { save(languageID, "language"); restartIfNeeded(oldValue != languageID) } }
 
+    let hotKey = HotKey()
     let catalog: Catalog?
     private var transcriber: Transcriber?
     private var liveSince: Date?
@@ -58,6 +59,7 @@ final class AppModel: ObservableObject {
             .flatMap { try? String(contentsOf: $0, encoding: .utf8) }
             .flatMap { try? Catalog($0) }
         if catalog == nil { notice = Notice(text: "The model list is missing. Build the app again with build-app.sh.", isError: true) }
+        hotKey.action = { [weak self] in self?.toggle() }
         refresh()
     }
 

@@ -1,7 +1,7 @@
 import LiveScribeCore
 import SwiftUI
 
-enum SettingsTab: String { case general, models }
+enum SettingsTab: String { case general, appearance, models }
 
 struct SettingsView: View {
     @EnvironmentObject private var model: AppModel
@@ -12,6 +12,9 @@ struct SettingsView: View {
             GeneralSettings()
                 .tabItem { Label("General", systemImage: "gearshape") }
                 .tag(SettingsTab.general)
+            AppearanceSettings()
+                .tabItem { Label("Appearance", systemImage: "paintpalette") }
+                .tag(SettingsTab.appearance)
             ModelSettings()
                 .tabItem { Label("Models", systemImage: "square.and.arrow.down") }
                 .tag(SettingsTab.models)
@@ -23,10 +26,6 @@ struct SettingsView: View {
 
 private struct GeneralSettings: View {
     @EnvironmentObject private var model: AppModel
-    @AppStorage("textSize") private var textSize = 18.0
-    @AppStorage("showTimes") private var showTimes = true
-    @AppStorage("keepOnTop") private var keepOnTop = false
-
     /// Shows the selected app also when it is not open.
     private var apps: [AudioApp] {
         guard let app = model.app, !model.openApps.contains(app) else { return model.openApps }
@@ -54,6 +53,59 @@ private struct GeneralSettings: View {
                     ForEach(model.languages) { Text(model.label($0)).tag(String?.some($0.id)) }
                 }
             }
+            Section("Keyboard shortcut") { ShortcutRecorder(hotKey: model.hotKey) }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+private struct AppearanceSettings: View {
+    @AppStorage("theme") private var theme = Theme.standard
+    @AppStorage("backgroundStrength") private var strength = 0.5
+    @AppStorage("appearance") private var appearance = Appearance.system
+    @AppStorage("accent") private var accent = Accent.system
+    @AppStorage("focusMode") private var focusMode = false
+    @AppStorage("textSize") private var textSize = 18.0
+    @AppStorage("showTimes") private var showTimes = true
+    @AppStorage("keepOnTop") private var keepOnTop = false
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    var body: some View {
+        Form {
+            Section("Theme") {
+                HStack(spacing: 12) {
+                    ForEach(Theme.available) { item in
+                        Button { theme = item } label: {
+                            ThemeCard(theme: item, selected: item == theme, accent: accent.color)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(item == theme ? .isSelected : [])
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                if reduceTransparency {
+                    Text("Reduce Transparency is on in System Settings, so the window stays solid.")
+                        .font(.callout).foregroundStyle(.secondary)
+                } else if theme != .solid {
+                    LabeledContent("Background") {
+                        Slider(value: $strength, in: 0...0.95) {
+                            EmptyView()
+                        } minimumValueLabel: {
+                            Text("Clear").font(.caption)
+                        } maximumValueLabel: {
+                            Text("Strong").font(.caption)
+                        }
+                        .frame(width: 260)
+                    }
+                }
+                Picker("Appearance", selection: $appearance) {
+                    ForEach(Appearance.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                LabeledContent("Accent color") {
+                    HStack(spacing: 8) { ForEach(Accent.allCases, content: swatch) }
+                }
+            }
             Section("Text") {
                 LabeledContent("Text size") {
                     Slider(value: $textSize, in: 12...40, step: 1) {
@@ -69,10 +121,65 @@ private struct GeneralSettings: View {
                 Toggle("Show the time of each sentence", isOn: $showTimes)
             }
             Section("Window") {
+                Toggle("Focus mode", isOn: $focusMode)
+                Text("While LiveScribe listens, old text is dim and the controls hide. Move the pointer over the window to show them.")
+                    .font(.callout).foregroundStyle(.secondary)
                 Toggle("Keep the window above other windows", isOn: $keepOnTop)
             }
         }
         .formStyle(.grouped)
+    }
+
+    private func swatch(_ item: Accent) -> some View {
+        Button { accent = item } label: {
+            Circle().fill(item.color).frame(width: 18, height: 18)
+                .overlay {
+                    if item == accent { Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(.white) }
+                }
+        }
+        .buttonStyle(.plain)
+        .help(item == .system ? "Same as macOS" : item.rawValue.capitalized)
+        .accessibilityLabel(item == .system ? "Same as macOS" : item.rawValue.capitalized)
+        .accessibilityAddTraits(item == accent ? .isSelected : [])
+    }
+}
+
+/// A small window above a colored desktop.
+private struct ThemeCard: View {
+    let theme: Theme
+    let selected: Bool
+    let accent: Color
+
+    var body: some View {
+        VStack(spacing: 6) {
+            ZStack {
+                LinearGradient(colors: [.orange, .pink, .indigo], startPoint: .topLeading, endPoint: .bottomTrailing)
+                VStack(alignment: .leading, spacing: 5) {
+                    Capsule().frame(width: 34, height: 4).opacity(0.5)
+                    Capsule().frame(width: 50, height: 4)
+                    Capsule().frame(width: 42, height: 4)
+                }
+                .padding(10)
+                .background { surface }
+            }
+            .frame(width: 98, height: 64)
+            .clipShape(.rect(cornerRadius: 10))
+            .overlay {
+                RoundedRectangle(cornerRadius: 10).strokeBorder(selected ? accent : .primary.opacity(0.15), lineWidth: selected ? 3 : 1)
+            }
+            Text(theme.title).font(.caption).fontWeight(selected ? .semibold : .regular)
+        }
+        .contentShape(.rect)
+    }
+
+    @ViewBuilder private var surface: some View {
+        let shape = RoundedRectangle(cornerRadius: 8)
+        switch theme {
+        case .solid: shape.fill(Color(nsColor: .textBackgroundColor))
+        case .frosted: shape.fill(.regularMaterial)
+        case .glass: Color.clear.floatingSurface(cornerRadius: 8)
+        case .clear: shape.fill(Color(nsColor: .textBackgroundColor).opacity(0.25))
+        }
     }
 }
 
