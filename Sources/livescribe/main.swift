@@ -1,4 +1,5 @@
 import Foundation
+import LiveScribeCore
 
 let usage = """
     Usage: livescribe [--source system|mic|FILE] [--app NAME] [--lang CODE] [--model NAME] [--models DIR]
@@ -9,14 +10,14 @@ let usage = """
       --app     capture only this app, for example Chrome (default: all apps)
       --lang    one language code, for example en, vi, th (default: en)
       --model   a model name, if more than one model has the language
-      --models  the folder with the models (default: ./models)
+      --models  the folder with the models (default: the models of the LiveScribe app)
 
     To get more models, run ./setup.sh
     Press Ctrl-C to stop.
     """
 
 setlocale(LC_CTYPE, "UTF-8")
-var options = ["--source": "system", "--app": "", "--lang": "en", "--model": "", "--models": "models"]
+var options = ["--source": "system", "--app": "", "--lang": "en", "--model": "", "--models": ModelFiles.folder.path]
 var arguments = Array(CommandLine.arguments.dropFirst())
 while let name = arguments.first {
     if name == "--help" || name == "-h" {
@@ -46,27 +47,14 @@ func findModel() -> String {
     return model
 }
 
-/// The recognizer runs only on this queue. The audio callbacks must not wait for it.
-let work = DispatchQueue(label: "recognizer", qos: .userInteractive)
-let audioLock = NSLock()
-var backlog = 0
-var heardSound = false
-let maxBacklog = Int(Recognizer.sampleRate) * 10
-
-/// Samples with sound but no text. `nil` after the first text or the hint. Use it only on the `work` queue.
-var soundWithoutText: Int? = 0
-
-/// The model writes nothing when the language is wrong, so tell the user.
-func hintIfNoText(_ events: [Event], _ samples: [Float]) {
-    guard let count = soundWithoutText else { return }
-    if events.contains(where: { !($0.words ?? []).isEmpty || !($0.open ?? []).isEmpty || !($0.tail ?? []).isEmpty }) {
-        soundWithoutText = nil
-    } else if samples.contains(where: { abs($0) > 0.01 }) {
-        soundWithoutText = count + samples.count
-        if count + samples.count > Int(Recognizer.sampleRate) * 8 {
-            soundWithoutText = nil
-            Terminal.note("Sound arrives, but there is no text. Is the speech in \"\(language)\"? If not, use --lang, for example --lang vi.")
-        }
+func show(_ update: Transcriber.Update) {
+    switch update {
+    case .events(let events): Terminal.show(events)
+    case .level: break
+    case .note(.noText):
+        Terminal.note("Sound arrives, but there is no text. Is the speech in \"\(language)\"? If not, use --lang, for example --lang vi.")
+    case .note(let note): Terminal.note(note.text)
+    case .failed(let text): fail(text)
     }
 }
 
@@ -74,7 +62,7 @@ do {
     let app = appName.isEmpty ? nil : try AudioApp(matching: appName)
     let model = findModel()
     let recognizer = try Recognizer(
-        modelPath: "\(folder)/\(model).tzf", vadPath: "\(folder)/silero_vad.onnx", language: language)
+        modelPath: "\(folder)/\(model).tzf", vadPath: "\(folder)/\(ModelFiles.speechDetector)", language: language)
 
     if source != "system", source != "mic" {
         let samples = try readAudioFile(source)
@@ -86,45 +74,16 @@ do {
         exit(0)
     }
 
-    if source == "mic" { try MicCapture.requestAccess() }
-    let capture: Capture = source == "mic" ? MicCapture() : SystemCapture(app: app)
-
-    try capture.start { samples in
-        let accepted = audioLock.withLock {
-            if samples.contains(where: { $0 != 0 }) { heardSound = true }
-            // Without a limit, a slow Mac gets more and more delay and uses more and more memory.
-            guard backlog + samples.count <= maxBacklog else { return false }
-            backlog += samples.count
-            return true
-        }
-        guard accepted else { return Terminal.note("The Mac is too slow. Some audio is lost.") }
-        work.async {
-            defer { audioLock.withLock { backlog -= samples.count } }
-            do {
-                let events = try recognizer.push(samples)
-                Terminal.show(events)
-                hintIfNoText(events, samples)
-            } catch { fail("Cannot read the result: \(error)") }
-        }
-    }
+    let transcriber = Transcriber(recognizer, source: source == "mic" ? .microphone : .system(app), onUpdate: show)
+    try transcriber.start()
     let place = source == "mic" ? "the microphone" : app?.name ?? "all apps"
     Terminal.note("Listening to \(place) (language \(language), model \(model)). Press Ctrl-C to stop.")
-
-    // macOS gives silence, not an error, when the permission is missing.
-    DispatchQueue.main.asyncAfter(deadline: .now() + 8) {
-        guard !audioLock.withLock({ heardSound }) else { return }
-        let page = source == "mic" ? "Microphone" : "Screen & System Audio Recording"
-        Terminal.note("No sound yet. If sound plays now, open System Settings > Privacy & Security > \(page), and allow your terminal app.")
-    }
 
     let signals = [SIGINT, SIGTERM].map { number in
         signal(number, SIG_IGN)
         let handler = DispatchSource.makeSignalSource(signal: number, queue: .main)
         handler.setEventHandler {
-            capture.stop()
-            work.sync {
-                do { Terminal.show(try recognizer.finish()) } catch { fail("Cannot read the result: \(error)") }
-            }
+            transcriber.stop()
             exit(0)
         }
         handler.resume()

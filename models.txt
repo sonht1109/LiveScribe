@@ -1,3 +1,4 @@
+url https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models
 51a75b6df8bdc1b1d220015c5a9849499dfe63b8e1c59b7e9d4fa5777f6bb827 35 am.tzf Amharic
 ab77dcb6a17fd2b4b0d0ecf1534f6b1147ab28dbabcd6e5a4c4340bdd5eeb4e3 29 ar.tzf Arabic
 550c75a2e67f7d9a8f9a294a30d174ea3d4e6823035ce7905581f034c406f744 35 be.tzf Belarusian

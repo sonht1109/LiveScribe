@@ -5,16 +5,26 @@ Live speech to text for macOS 14.4 or later, with [tinyasr](https://github.com/d
 ## Install
 
 ```sh
-./setup.sh                  # shows a menu of 38 models (28 to 37 MB each)
-./setup.sh vi en-ru-uk      # or gives the models directly (a language code or a model name)
-swift build -c release
+./setup.sh en-es-it-pt      # compiles tinyasr and downloads a model. Without a name, it shows a menu
+./build-app.sh              # makes build/LiveScribe.app
+open build/LiveScribe.app
 ```
 
 `setup.sh` needs Rust only if `vendor/libtinyasr.a` is not there.
 
-## Use
+## Use the app
+
+- Select the sound and the language in the bar at the bottom. Then press **Start** (Cmd-R).
+- **Settings > General:** the sound source (all apps, one app, or the microphone), the language, the text size, and the window options.
+- **Settings > Models:** download and remove models. There are 38 models, 28 to 37 MB each.
+- The app does not keep the transcript after it closes. Use **Save** (Cmd-S) or **Copy All**.
+- macOS asks for permission for LiveScribe at the first start.
+- After a new build, macOS can give silence, because the app has no fixed signature. Then reset the permission and start the app again: `tccutil reset All local.livescribe`
+
+## Use the command line
 
 ```sh
+swift build -c release
 .build/release/livescribe --lang en                  # all the sound that the Mac plays
 .build/release/livescribe --lang en --app Chrome     # only one app
 .build/release/livescribe --lang vi --source mic     # the microphone
@@ -23,7 +33,7 @@ swift build -c release
 
 - Use one language per run. If more than one model has the language, select one with `--model`.
 - `--app` accepts an app name, a part of the name, or a bundle ID. The app must be open.
-- Run the app from this folder, or give `--models DIR`.
+- The app and the command line use the same models: `~/Library/Application Support/LiveScribe/models`. For a different folder, give `--models DIR`.
 - macOS asks for permission for your terminal app. Without permission, macOS can give silence and no error.
 - If there is sound but no text, check `--lang`. The model writes almost nothing when the language is wrong.
 
@@ -42,21 +52,26 @@ flowchart LR
     Q --> REC["tinyasr session<br/>Rust, C API"]
     FILE -->|"resampled, no queue"| REC
     MODEL[("models/<br/>language model + Silero VAD")] --> REC
-    REC -->|"commit: final text"| OUT["stdout"]
-    REC -->|"partial: live text"| ERR["stderr, terminal only"]
+    REC -->|"commit: final text"| APP["LiveScribe.app"]
+    REC -->|"partial: live text"| APP
+    REC -->|"commit"| OUT["Command line: stdout"]
+    REC -->|"partial"| ERR["Command line: stderr, terminal only"]
 ```
 
 ### Files
 
 | File | Function |
 |---|---|
-| `Sources/livescribe/main.swift` | Reads the options, finds the model, connects the parts, and stops cleanly on Ctrl-C |
-| `Sources/livescribe/Capture.swift` | Captures system sound or the microphone, and resamples it |
-| `Sources/livescribe/AudioApp.swift` | Finds an app and all its audio processes for `--app` |
-| `Sources/livescribe/Recognizer.swift` | Swift wrapper for the tinyasr C API. Decodes its JSON events |
-| `Sources/livescribe/Terminal.swift` | Shows live text on one line, and prints final text with its time |
+| `Sources/LiveScribeCore/Transcriber.swift` | Connects one capture to one recognizer. The app and the command line use it |
+| `Sources/LiveScribeCore/Capture.swift` | Captures system sound or the microphone, and resamples it |
+| `Sources/LiveScribeCore/AudioApp.swift` | Finds an app and all its audio processes |
+| `Sources/LiveScribeCore/Recognizer.swift` | Swift wrapper for the tinyasr C API. Decodes its JSON events |
+| `Sources/LiveScribeCore/Models.swift` | Reads `models.txt`. Downloads, checks, and removes models |
+| `Sources/LiveScribeApp/` | The app (SwiftUI). `AppModel.swift` has the state, the other files have the views |
+| `Sources/livescribe/` | The command line tool |
 | `Sources/CTinyASR/` | The tinyasr C header, so that Swift can call the library |
-| `setup.sh`, `models.txt` | Compile the library and download the models. `models.txt` has the hash of each model |
+| `setup.sh`, `models.txt` | Compile the library and download the models. `models.txt` has the address and the hash of each model |
+| `build-app.sh`, `test.sh` | Make the app, and run the tests |
 
 ### How the text is made
 
@@ -71,7 +86,9 @@ Silero VAD finds speech and silence. When the speaker finishes a sentence, tinya
 
 - The audio callbacks only resample the sound and put it in the queue. They do not wait for the model.
 - One serial queue owns the tinyasr session, because a session is not thread-safe. tinyasr splits large steps over the performance cores.
-- The main thread handles Ctrl-C and changes of the audio device.
+- One serial queue starts and stops the capture, and handles changes of the audio device.
+- The main thread draws the app, or handles Ctrl-C on the command line.
+- A new source or language needs a new session. If the app listens, it stops and starts again itself.
 
 ### Capture of one app
 
@@ -82,12 +99,12 @@ Browsers play sound from helper processes. `AudioApp` asks macOS which app owns 
 | Problem | Result |
 |---|---|
 | Model missing, unknown language, or app not open | Stops with a message |
-| Wrong hash of a downloaded model | Deletes the file and stops |
+| Download fails, or the model has a wrong hash | Deletes the file and shows the error. The app gives a button to try again |
 | Audio device changes | Starts the capture again, with three tries. Then stops |
 | Mac too slow (more than 10 s of sound waits) | Drops new sound and shows a message |
 | No sound, or sound without text | Shows a hint and continues |
 
 ### Security
 
-- The app has no network code. Only `setup.sh` uses the network.
-- `setup.sh` uses fixed versions of tinyasr and its models, and checks the hash of each model. Review the new code before you change the versions.
+- The app uses the network only when you press **Download** in the settings. It gets files only from the address in `models.txt`. Your sound and text stay on this Mac.
+- The versions of tinyasr and its models are fixed. `setup.sh` and the app check the hash of each model. Review the new code before you change the versions.

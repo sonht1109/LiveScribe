@@ -7,12 +7,27 @@ import CoreAudio
 private func responsiblePID(_ pid: pid_t) -> pid_t
 
 /// One app whose sound we capture. It stays valid when the app closes and opens again.
-struct AudioApp {
-    let name: String
-    private let bundleID: String
+package struct AudioApp: Hashable, Sendable {
+    package let name: String
+    package let bundleID: String
+
+    /// The app does not have to be open.
+    package init(name: String, bundleID: String) {
+        self.name = name
+        self.bundleID = bundleID
+    }
+
+    /// The open apps that have a Dock icon, without this app.
+    package static func openApps() -> [AudioApp] {
+        let apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular && $0 != .current }
+        let found = apps.compactMap { app in
+            app.bundleIdentifier.map { AudioApp(name: app.localizedName ?? $0, bundleID: $0) }
+        }
+        return Set(found).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
 
     /// `query`: a full name, a bundle ID, or a part of a name.
-    init(matching query: String) throws {
+    package init(matching query: String) throws {
         let apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy != .prohibited && $0.bundleIdentifier != nil }
         let exact = apps.filter {
             [$0.localizedName, $0.bundleIdentifier].contains { $0?.caseInsensitiveCompare(query) == .orderedSame }

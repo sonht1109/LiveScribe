@@ -6,16 +6,22 @@ let package = Package(
     platforms: [.macOS("14.4")],
     targets: [
         .target(name: "CTinyASR"),
+        .target(
+            name: "LiveScribeCore",
+            dependencies: ["CTinyASR"],
+            linkerSettings: [.unsafeFlags(["-L", "vendor", "-ltinyasr"])]
+        ),
         .executableTarget(
             name: "livescribe",
-            dependencies: ["CTinyASR"],
+            dependencies: ["LiveScribeCore"],
             linkerSettings: [
                 .unsafeFlags([
-                    "-L", "vendor", "-ltinyasr",
                     // macOS reads the permission texts from this section.
                     "-Xlinker", "-sectcreate", "-Xlinker", "__TEXT", "-Xlinker", "__info_plist", "-Xlinker", "Info.plist",
                 ])
             ]
         ),
+        .executableTarget(name: "LiveScribeApp", dependencies: ["LiveScribeCore"]),
+        .testTarget(name: "LiveScribeCoreTests", dependencies: ["LiveScribeCore"]),
     ]
 )

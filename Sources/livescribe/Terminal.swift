@@ -1,4 +1,5 @@
 import Foundation
+import LiveScribeCore
 
 /// Final text goes to stdout. Live text and notes go to stderr, so a pipe gets only final text.
 enum Terminal {

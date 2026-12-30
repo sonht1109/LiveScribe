@@ -6,7 +6,8 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 COMMIT=c2e03f26442ab2e4b9e14c3919a85eede2f86d84
-MODELS=https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models
+read -r _ MODELS < models.txt
+FOLDER="$HOME/Library/Application Support/LiveScribe/models"
 
 fail() { echo "$1" >&2; exit 1; }
 
@@ -41,22 +42,22 @@ find_model() {
 
 download() {
   local hash file
-  [ -f "models/$1" ] && { echo "$1: already here"; return; }
+  [ -f "$FOLDER/$1" ] && { echo "$1: already here"; return; }
   while read -r hash _ file _; do [[ $file == "$1" ]] && break; done < models.txt
   echo "$1: download"
-  curl -fL --retry 3 --progress-bar -o "models/$1.gz.part" "$MODELS/$1.gz"
-  echo "$hash  models/$1.gz.part" | shasum -a 256 -c - >/dev/null || { rm -f "models/$1.gz.part"; fail "$1: wrong hash. The file was deleted."; }
-  gunzip -c < "models/$1.gz.part" > "models/$1.part"
-  mv "models/$1.part" "models/$1"
-  rm -f "models/$1.gz.part"
+  curl -fL --retry 3 --progress-bar -o "$FOLDER/$1.gz.part" "$MODELS/$1.gz"
+  echo "$hash  $FOLDER/$1.gz.part" | shasum -a 256 -c - >/dev/null || { rm -f "$FOLDER/$1.gz.part"; fail "$1: wrong hash. The file was deleted."; }
+  gunzip -c < "$FOLDER/$1.gz.part" > "$FOLDER/$1.part"
+  mv "$FOLDER/$1.part" "$FOLDER/$1"
+  rm -f "$FOLDER/$1.gz.part"
 }
 
-mkdir -p vendor models
+mkdir -p vendor "$FOLDER"
 choices=("$@")
 if [ $# -eq 0 ]; then
   for i in "${!names[@]}"; do
     mark=" "
-    [ -f "models/${names[i]}.tzf" ] && mark="*"
+    [ -f "$FOLDER/${names[i]}.tzf" ] && mark="*"
     printf '%s %2d  %-18s %2s MB  %s\n' "$mark" $((i + 1)) "${names[i]}" "${sizes[i]}" "${labels[i]}"
   done
   echo "* = already here"

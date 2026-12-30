@@ -3,7 +3,19 @@ import CoreAudio
 
 typealias SampleHandler = ([Float]) -> Void
 
+/// Start and stop a capture only on this queue. It also gets the changes of the audio devices.
+let captureQueue = DispatchQueue(label: "capture-control", qos: .userInitiated)
+
+/// Problems after the start.
+enum CaptureReport {
+    case note(String)
+    case failed(String)
+}
+
 protocol Capture: AnyObject {
+    /// False after `stop`. Then a restart that waits must not start the capture again.
+    var active: Bool { get }
+    var report: (CaptureReport) -> Void { get set }
     func start(_ handler: @escaping SampleHandler) throws
     func stop()
 }
@@ -36,7 +48,7 @@ final class Resampler {
     }
 }
 
-func readAudioFile(_ path: String) throws -> [Float] {
+package func readAudioFile(_ path: String) throws -> [Float] {
     let file = try AVAudioFile(forReading: URL(fileURLWithPath: path))
     guard let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)) else {
         throw AppError("Cannot read \(path)")
@@ -46,6 +58,8 @@ func readAudioFile(_ path: String) throws -> [Float] {
 }
 
 final class MicCapture: Capture {
+    private(set) var active = false
+    var report: (CaptureReport) -> Void = { _ in }
     private var engine = AVAudioEngine()
     private var observer: NSObjectProtocol?
 
@@ -58,11 +72,22 @@ final class MicCapture: Capture {
         }
         done.wait()
         guard granted else {
-            throw AppError("No microphone permission. Open System Settings > Privacy & Security > Microphone, and allow your terminal app.")
+            throw AppError("No microphone permission. Open System Settings > Privacy & Security > Microphone, and allow \(permissionOwner).")
         }
     }
 
     func start(_ handler: @escaping SampleHandler) throws {
+        try open(handler)
+        active = true
+    }
+
+    func stop() {
+        active = false
+        close()
+    }
+
+    private func open(_ handler: @escaping SampleHandler) throws {
+        close()
         engine = AVAudioEngine()
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
@@ -74,14 +99,17 @@ final class MicCapture: Capture {
         try engine.start()
         // The engine stops when the input device changes.
         observer = NotificationCenter.default.addObserver(
-            forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main
+            forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil
         ) { [weak self] _ in
-            self?.stop()
-            restart { try self?.start(handler) }
+            captureQueue.async {
+                guard let self, self.active else { return }
+                self.close()
+                restart(self) { try self.open(handler) }
+            }
         }
     }
 
-    func stop() {
+    private func close() {
         observer.map(NotificationCenter.default.removeObserver)
         observer = nil
         engine.inputNode.removeTap(onBus: 0)
@@ -91,6 +119,8 @@ final class MicCapture: Capture {
 
 /// Records the sound that the Mac plays: all apps or one app. The sound stays audible.
 final class SystemCapture: Capture {
+    private(set) var active = false
+    var report: (CaptureReport) -> Void = { _ in }
     private var tap = AudioObjectID(kAudioObjectUnknown)
     private var device = AudioObjectID(kAudioObjectUnknown)
     private var proc: AudioDeviceIOProcID?
@@ -105,18 +135,21 @@ final class SystemCapture: Capture {
     func start(_ handler: @escaping SampleHandler) throws {
         try open(handler)
         try listen(kAudioHardwarePropertyDefaultOutputDevice) { [weak self] in
-            self?.close()
-            restart { try self?.open(handler) }
+            guard let self, self.active else { return }
+            self.close()
+            restart(self) { try self.open(handler) }
         }
         if app != nil {
             try listen(kAudioHardwarePropertyProcessObjectList) { [weak self] in self?.updateProcesses() }
         }
+        active = true
     }
 
     func stop() {
+        active = false
         for (selector, block) in listeners {
             var address = globalAddress(selector)
-            AudioObjectRemovePropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, .main, block)
+            AudioObjectRemovePropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, captureQueue, block)
         }
         listeners = []
         close()
@@ -126,7 +159,7 @@ final class SystemCapture: Capture {
         let block: AudioObjectPropertyListenerBlock = { _, _ in action() }
         var address = globalAddress(selector)
         try check(
-            AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, .main, block),
+            AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, captureQueue, block),
             "watch the audio system")
         listeners.append((selector, block))
     }
@@ -141,12 +174,12 @@ final class SystemCapture: Capture {
         var size = UInt32(MemoryLayout<Unmanaged<CATapDescription>?>.size)
         guard AudioObjectGetPropertyData(tap, &address, 0, nil, &size, &description) == noErr,
             let changed = description?.takeRetainedValue()
-        else { return Terminal.note("Cannot read the audio tap. New sound from \(app.name) can be lost.") }
+        else { return report(.note("Cannot read the audio tap. New sound from \(app.name) can be lost.")) }
         changed.processes = Array(current)
         var reference = Unmanaged.passUnretained(changed)
         let status = withExtendedLifetime(changed) { AudioObjectSetPropertyData(tap, &address, 0, nil, size, &reference) }
         guard status == noErr else {
-            return Terminal.note("Cannot change the audio tap (Core Audio error \(status)). New sound from \(app.name) can be lost.")
+            return report(.note("Cannot change the audio tap (Core Audio error \(status)). New sound from \(app.name) can be lost."))
         }
         processes = current
     }
@@ -204,14 +237,17 @@ final class SystemCapture: Capture {
 }
 
 /// A new device is sometimes not ready at once, so try three times.
-private func restart(attempt: Int = 1, _ body: @escaping () throws -> Void) {
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+private func restart(_ capture: Capture, attempt: Int = 1, _ body: @escaping () throws -> Void) {
+    captureQueue.asyncAfter(deadline: .now() + 0.5) {
+        guard capture.active else { return }
         do {
             try body()
-            Terminal.note("The audio device changed. Capture started again.")
+            capture.report(.note("The audio device changed. Capture started again."))
         } catch {
-            guard attempt < 3 else { fail("The audio device changed. Capture cannot start again: \(error)") }
-            restart(attempt: attempt + 1, body)
+            guard attempt < 3 else {
+                return capture.report(.failed("The audio device changed. Capture cannot start again: \(error)"))
+            }
+            restart(capture, attempt: attempt + 1, body)
         }
     }
 }

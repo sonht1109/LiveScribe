@@ -1,26 +1,26 @@
 import CTinyASR
 import Foundation
 
-struct AppError: Error, CustomStringConvertible {
-    let description: String
-    init(_ text: String) { description = text }
+package struct AppError: Error, CustomStringConvertible {
+    package let description: String
+    package init(_ text: String) { description = text }
 }
 
-struct Word: Decodable {
-    let text: String
-    let start: Double
-    let end: Double
-    let join: Bool?
+package struct Word: Decodable {
+    package let text: String
+    package let start: Double
+    package let end: Double
+    package let join: Bool?
 }
 
-struct Event: Decodable {
-    let type: String
-    let words: [Word]?
-    let open: [Word]?
-    let tail: [Word]?
+package struct Event: Decodable {
+    package let type: String
+    package let words: [Word]?
+    package let open: [Word]?
+    package let tail: [Word]?
 }
 
-func joined(_ words: [Word]) -> String {
+package func joined(_ words: [Word]) -> String {
     words.reduce(into: "") { text, word in
         if !text.isEmpty, word.join != true { text += " " }
         text += word.text
@@ -28,12 +28,12 @@ func joined(_ words: [Word]) -> String {
 }
 
 /// One live session. Not thread-safe: use it from one queue.
-final class Recognizer {
-    static let sampleRate = 16_000.0
+package final class Recognizer {
+    package static let sampleRate = 16_000.0
     private let models: OpaquePointer
     private let session: OpaquePointer
 
-    init(modelPath: String, vadPath: String, language: String) throws {
+    package init(modelPath: String, vadPath: String, language: String) throws {
         var error = [CChar](repeating: 0, count: 512)
         guard let models = tinyasr_load_file(modelPath, vadPath, &error, error.count) else {
             throw AppError("Cannot load the model \(modelPath): \(String(cString: error))")
@@ -55,11 +55,11 @@ final class Recognizer {
         tinyasr_free(models)
     }
 
-    func push(_ samples: [Float]) throws -> [Event] {
+    package func push(_ samples: [Float]) throws -> [Event] {
         try decode(tinyasr_session_push(session, samples, samples.count))
     }
 
-    func finish() throws -> [Event] {
+    package func finish() throws -> [Event] {
         try decode(tinyasr_session_finish(session))
     }
 
