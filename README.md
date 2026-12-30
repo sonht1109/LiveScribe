@@ -1,4 +1,6 @@
-# LiveScribe
+<p align="center"><img src="docs/logo.png" width="128" alt="LiveScribe logo"></p>
+
+<h1 align="center">LiveScribe</h1>
 
 Live speech to text for macOS 14.4 or later, with [tinyasr](https://github.com/dkaraush/tinyasr). It runs on this Mac only. It does not translate.
 
@@ -6,6 +8,7 @@ Live speech to text for macOS 14.4 or later, with [tinyasr](https://github.com/d
 
 ```sh
 ./setup.sh en-es-it-pt      # compiles tinyasr and downloads a model. Without a name, it shows a menu
+./make-certificate.sh       # optional, one time: keeps the sound permission after a new build
 ./build-app.sh              # makes build/LiveScribe.app
 open build/LiveScribe.app
 ```
@@ -19,11 +22,17 @@ open build/LiveScribe.app
 - **Settings > Appearance:** the theme (Solid, Frosted, Liquid Glass, or Transparent), light or dark mode, the accent color, the text size, and the window options. Liquid Glass needs macOS 26. The palette button in the window has the same themes.
 - **Focus mode** (Shift-Cmd-F): while the app listens, old text is dim, and the times and controls hide. Move the pointer over the window to show them.
 - **Small window:** make the window small (280 x 120 or more) to use it as captions above other apps. While the app listens, only the text shows. Turn on **Keep on Top** to see it on all desktops.
-- **Start or stop from any app:** press Control-Option-Cmd-R. You can change or remove this shortcut in the settings
+- **Start or stop from any app:** press Control-Option-Cmd-R. You can change or remove this shortcut in the settings.
 - **Settings > Models:** download and remove models. There are 38 models, 28 to 37 MB each.
 - The app does not keep the transcript after it closes. Use **Save** (Cmd-S) or **Copy All**.
 - macOS asks for permission for LiveScribe at the first start.
-- After a new build, macOS can give silence, because the app has no fixed signature. Then reset the permission and start the app again: `tccutil reset All local.livescribe`
+- If macOS gives silence after a new build, reset the permission and start the app again: `tccutil reset All local.livescribe`
+
+### Signature
+
+macOS connects the permission to the signature of the app. Without a certificate, each build has a new signature, and macOS asks for the permission again.
+
+`make-certificate.sh` makes the certificate "LiveScribe Local" in your login keychain, and `build-app.sh` uses it. The certificate is only for this Mac. It is not in this repo, and Apple does not know it. On a different Mac, run the script there. To remove it, delete "LiveScribe Local" in Keychain Access.
 
 ## Use the command line
 
@@ -76,6 +85,7 @@ flowchart LR
 | `Sources/CTinyASR/` | The tinyasr C header, so that Swift can call the library |
 | `setup.sh`, `models.txt` | Compile the library and download the models. `models.txt` has the address and the hash of each model |
 | `build-app.sh`, `test.sh` | Make the app, and run the tests |
+| `make-certificate.sh` | Makes the local certificate that signs the app |
 
 ### How the text is made
 
