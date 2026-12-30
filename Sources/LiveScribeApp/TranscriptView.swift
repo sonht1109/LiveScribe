@@ -28,15 +28,15 @@ struct TranscriptView: View {
     /// A small window has no space for text and controls together.
     private var hideControls: Bool { (focusMode || compact) && listening && !pointerInside }
 
-    /// The text uses the full height of a small window.
-    private var captionsOnly: Bool { compact && hideControls }
+    /// This does not change with the pointer, so the lines do not wrap again when the controls show.
+    private var tight: Bool { compact || (focusMode && listening) }
 
     var body: some View {
         content
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .ignoresSafeArea(edges: captionsOnly ? .top : [])
+            .ignoresSafeArea(edges: hideControls ? .top : [])
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if !captionsOnly { ControlBar().padding(compact ? 8 : 16).opacity(hideControls ? 0 : 1) }
+                if !hideControls { ControlBar().padding(compact ? 8 : 16) }
             }
             .overlay(alignment: .top) { noticeBanner }
             .animation(.snappy, value: model.notice)
@@ -113,19 +113,19 @@ struct TranscriptView: View {
                     row(time: line.time, text: line.text).opacity(focused && !newest ? 0.4 : 1)
                 }
                 if !model.liveText.isEmpty {
-                    row(time: nil, text: model.liveText).foregroundStyle(focused || captionsOnly ? .primary : .secondary)
+                    row(time: nil, text: model.liveText).foregroundStyle(hideControls ? .primary : .secondary)
                 }
             }
             .frame(maxWidth: 820, alignment: .leading)
-            .padding(.horizontal, compact ? 16 : 28)
-            .padding(.vertical, compact ? 12 : 24)
+            .padding(.horizontal, tight ? 20 : 28)
+            .padding(.vertical, tight ? 14 : 24)
             .frame(maxWidth: .infinity)
         }
-        .scrollIndicators(captionsOnly ? .hidden : .automatic)
+        .scrollIndicators(hideControls ? .hidden : .automatic)
         // The title bar and the control bar are see-through, so the text must fade before them.
         .mask {
             VStack(spacing: 0) {
-                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: compact ? 12 : 20)
+                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: tight ? 12 : 20)
                 Color.black
                 LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 10)
             }
@@ -134,7 +134,7 @@ struct TranscriptView: View {
 
     private func row(time: Date?, text: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 16) {
-            if showTimes, !compact {
+            if showTimes, !tight {
                 Text(time?.formatted(date: .omitted, time: .standard) ?? "now")
                     .font(.system(size: 11).monospacedDigit())
                     .foregroundStyle(theme == .solid ? .tertiary : .secondary)
