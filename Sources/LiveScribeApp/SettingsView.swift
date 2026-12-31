@@ -59,6 +59,23 @@ private struct GeneralSettings: View {
                     ForEach(model.languages) { Text(model.label($0)).tag(String?.some($0.id)) }
                 }
             }
+            Section("Sessions") {
+                Toggle("Save each session to a file", isOn: $model.savesSessions)
+                if model.savesSessions {
+                    LabeledContent("Folder") {
+                        Text((model.sessionFolder.path as NSString).abbreviatingWithTildeInPath)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .help(model.sessionFolder.path)
+                        Button("Select…") { model.chooseSessionFolder() }
+                        Button("Show") { NSWorkspace.shared.open(model.sessionFolder) }
+                            .help("Show the folder in Finder")
+                    }
+                    if let error = model.sessionFolderError { Text(error).font(.callout).foregroundStyle(.red) }
+                    Text("Each start makes a new file. The name has the date and the time, so the files sort by time.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+            }
             Section("Keyboard shortcut") { ShortcutRecorder(hotKey: model.hotKey) }
         }
         .formStyle(.grouped)

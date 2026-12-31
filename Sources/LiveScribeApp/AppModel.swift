@@ -5,6 +5,10 @@ struct Line: Identifiable {
     let id = UUID()
     let time: Date
     let text: String
+
+    func text(times: Bool) -> String {
+        times ? "[\(time.formatted(date: .omitted, time: .standard))] \(text)" : text
+    }
 }
 
 /// A value that changes many times each second. It is not in `AppModel`,
@@ -55,6 +59,21 @@ final class AppModel: ObservableObject {
     }
     @Published var languageID: String? { didSet { save(languageID, "language"); restartIfNeeded(oldValue != languageID) } }
 
+    /// Saves the text of each session to its own file in `sessionFolder`. A change applies from the next sentence.
+    @Published var savesSessions: Bool {
+        didSet {
+            UserDefaults.standard.set(savesSessions, forKey: "savesSessions")
+            prepareSessionFolder()
+        }
+    }
+    @Published var sessionFolder: URL {
+        didSet {
+            save(sessionFolder.path, "sessionFolder")
+            prepareSessionFolder()
+        }
+    }
+    @Published private(set) var sessionFolderError: String?
+
     /// A value for `languageID`.
     static let auto = "auto"
 
@@ -62,6 +81,7 @@ final class AppModel: ObservableObject {
     let catalog: Catalog?
     private var transcriber: Transcriber?
     private var liveSince: Date?
+    private var sessionFile: SessionFile?
     private var restartWanted = false
     private var appObservers: [NSObjectProtocol] = []
     private var downloadTasks: [String: Task<Void, Never>] = [:]
@@ -70,6 +90,9 @@ final class AppModel: ObservableObject {
         let defaults = UserDefaults.standard
         sourceKind = defaults.string(forKey: "source").flatMap(SourceKind.init) ?? .allApps
         languageID = defaults.string(forKey: "language")
+        savesSessions = defaults.bool(forKey: "savesSessions")
+        sessionFolder = defaults.string(forKey: "sessionFolder").map { URL(filePath: $0, directoryHint: .isDirectory) }
+            ?? .documentsDirectory.appending(path: "LiveScribe", directoryHint: .isDirectory)
         if let name = defaults.string(forKey: "appName"), let bundleID = defaults.string(forKey: "appBundleID") {
             app = AudioApp(name: name, bundleID: bundleID)
         }
@@ -83,6 +106,12 @@ final class AppModel: ObservableObject {
         appObservers = [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification].map {
             NSWorkspace.shared.notificationCenter.addObserver(forName: $0, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.refresh() }
+            }
+        }
+        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.commitLiveText()
+                self?.sessionFile?.finish()
             }
         }
     }
@@ -157,6 +186,7 @@ final class AppModel: ObservableObject {
         phase = .starting
         notice = nil
         detected = nil
+        sessionFile = nil
         Task {
             // If this fails, the session uses the fallback language and shows a note.
             if isAuto, languages.count > 1, let catalog { try? await ModelFiles.downloadLanguageDetector(from: catalog) }
@@ -248,11 +278,27 @@ final class AppModel: ObservableObject {
         case "commit":
             let text = joined(event.words ?? [])
             guard !text.isEmpty else { return }
-            lines.append(Line(time: liveSince ?? Date(), text: text))
-            setLiveText("")
+            add(text)
         case "partial": setLiveText(joined((event.open ?? []) + (event.tail ?? [])))
         default: break
         }
+    }
+
+    /// Adds final text, which replaces the live text.
+    private func add(_ text: String) {
+        let line = Line(time: liveSince ?? Date(), text: text)
+        lines.append(line)
+        setLiveText("")
+        guard savesSessions else { return }
+        let file = sessionFile ?? SessionFile(folder: sessionFolder, start: startedAt ?? line.time) { error in
+            DispatchQueue.main.async {
+                self.notice = Notice(
+                    text: "Cannot save the session: \(error.localizedDescription) LiveScribe tries again with the next sentence.",
+                    isError: true)
+            }
+        }
+        sessionFile = file
+        file.add(line.text(times: UserDefaults.standard.object(forKey: "showTimes") as? Bool ?? true))
     }
 
     private func setLiveText(_ text: String) {
@@ -264,8 +310,7 @@ final class AppModel: ObservableObject {
 
     /// Normally the last event of a session makes all text final. This keeps the text if it does not.
     private func commitLiveText() {
-        if hasLiveText { lines.append(Line(time: liveSince ?? Date(), text: liveText.value)) }
-        setLiveText("")
+        if hasLiveText { add(liveText.value) }
     }
 
     private static func settingsPage(_ source: Transcriber.Source) -> URL? {
@@ -278,8 +323,30 @@ final class AppModel: ObservableObject {
     func clear() { lines = [] }
 
     func transcript(times: Bool) -> String {
-        lines.map { times ? "[\($0.time.formatted(date: .omitted, time: .standard))] \($0.text)" : $0.text }
-            .joined(separator: "\n")
+        lines.map { $0.text(times: times) }.joined(separator: "\n")
+    }
+
+    func chooseSessionFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.directoryURL = sessionFolder
+        panel.prompt = "Select"
+        if panel.runModal() == .OK, let url = panel.url { sessionFolder = url }
+    }
+
+    /// Finds a problem with the folder before the first sentence. macOS can also ask for permission here.
+    private func prepareSessionFolder() {
+        sessionFile = nil
+        sessionFolderError = nil
+        guard savesSessions else { return }
+        let folder = sessionFolder
+        Task {
+            let result = await Task.detached { Result { try SessionFile.prepare(folder) } }.value
+            guard savesSessions, folder == sessionFolder, case .failure(let error) = result else { return }
+            sessionFolderError = "Cannot save in this folder: \(error.localizedDescription)"
+        }
     }
 
     func copy(times: Bool) {

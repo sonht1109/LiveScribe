@@ -43,7 +43,8 @@ open build/LiveScribe.app
 - When you close the window, the app continues. To stop it, select **Quit LiveScribe** (Cmd-Q).
 - **Start or stop from any app:** press Control-Option-Cmd-R. You can change or remove this shortcut in the settings.
 - **Settings > Models:** download and remove models. There are 38 models, 28 to 37 MB each.
-- The app does not keep the transcript after it closes. Use **Save** (Cmd-S) or **Copy All**.
+- **Save each session** (off by default): turn it on in **Settings > General**, and select the folder. The default folder is `Documents/LiveScribe`. Each start makes a new text file, for example `Transcript 2026-12-31 14.05.09.txt`, so the files sort by time. Each sentence goes to the disk immediately. A new source or language also starts a new file.
+- When this is off, the app does not keep the transcript after it closes. Use **Save** (Cmd-S) or **Copy All**.
 - macOS asks for permission for LiveScribe at the first start.
 - If macOS gives silence after a new build, reset the permission and start the app again: `tccutil reset All local.livescribe`
 
@@ -100,6 +101,7 @@ flowchart LR
 | `Sources/LiveScribeCore/AudioApp.swift` | Finds an app and all its audio processes |
 | `Sources/LiveScribeCore/Recognizer.swift` | Swift wrapper for the tinyasr C API. Decodes its JSON events |
 | `Sources/LiveScribeCore/AutoRecognizer.swift` | Finds the language with tinylid, and then starts the recognizer for it |
+| `Sources/LiveScribeCore/SessionFile.swift` | Writes the text of one session to a file |
 | `Sources/LiveScribeCore/Models.swift` | Reads `models.txt`. Downloads, checks, and removes models |
 | `Sources/LiveScribeApp/` | The app (SwiftUI). `AppModel.swift` has the state, the other files have the views |
 | `Sources/livescribe/` | The command line tool |
@@ -139,11 +141,13 @@ Browsers play sound from helper processes. `AudioApp` asks macOS which app owns 
 | Language not clear, or language detector missing | Uses English and shows a message. Without an English model, uses the best guess or the first language |
 | Audio device changes | Starts the capture again, with three tries. Then stops |
 | Mac too slow (more than 10 s of sound waits) | Drops new sound and shows a message |
+| Cannot save a session file | Shows a message and continues. The next sentence tries again with all the text that is not saved |
 | No sound, or sound without text | Shows a hint and continues |
 
 ### Security
 
 - The app uses the network only when you press **Download** in the settings, or when you start **Auto** for the first time (language detector, 4 MB). It gets files only from the address in `models.txt`. Your sound and text stay on this Mac.
+- Saved session files are plain text. If iCloud or a different tool syncs the folder that you select, the files go there too.
 - The versions of tinyasr and its models are fixed. `setup.sh` and the app check the hash of each model. Review the new code before you change the versions.
 
 ## License

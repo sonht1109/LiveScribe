@@ -66,7 +66,7 @@ struct TranscriptView: View {
             .confirmationDialog("Clear the transcript?", isPresented: $confirmClear) {
                 Button("Clear", role: .destructive) { model.clear() }
             } message: {
-                Text("LiveScribe does not keep a copy.")
+                Text(model.savesSessions ? "This does not change the saved session files." : "LiveScribe does not keep a copy.")
             }
     }
 
