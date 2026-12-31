@@ -348,13 +348,7 @@ private struct SourceMenu: View {
 
     var body: some View {
         Menu {
-            Button("All apps", systemImage: "speaker.wave.2") { model.sourceKind = .allApps }
-            Button("Microphone", systemImage: "mic") { model.sourceKind = .microphone }
-            Section("Only one app") {
-                ForEach(model.openApps, id: \.self) { app in
-                    Button { model.select(app: app) } label: { AppLabel(app: app) }
-                }
-            }
+            SourceChoices()
         } label: {
             MenuLabel(title: model.sourceLabel, icon: icon, showTitle: showTitle)
         }
@@ -373,29 +367,53 @@ private struct SourceMenu: View {
     }
 }
 
-private struct LanguageMenu: View {
-    let showTitle: Bool
+/// The window and the menu bar icon use the same choices.
+struct SourceChoices: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        Button("All apps", systemImage: "speaker.wave.2") { model.sourceKind = .allApps }
+        Button("Microphone", systemImage: "mic") { model.sourceKind = .microphone }
+        Section("Only one app") {
+            ForEach(model.openApps, id: \.self) { app in
+                Button { model.select(app: app) } label: { AppLabel(app: app) }
+            }
+        }
+    }
+}
+
+struct LanguageChoices: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.openSettings) private var openSettings
     @AppStorage("settingsTab") private var settingsTab = SettingsTab.general
 
     var body: some View {
-        Menu {
-            if !model.languages.isEmpty {
-                Button("Auto") { model.languageID = AppModel.auto }
-                if model.isAuto {
-                    Button("Detect Again") { model.detectAgain() }.disabled(model.phase != .listening)
-                }
-                Divider()
-            }
-            ForEach(model.languages) { language in
-                Button(model.label(language)) { model.languageID = language.id }
+        if !model.languages.isEmpty {
+            Button("Auto") { model.languageID = AppModel.auto }
+            if model.isAuto {
+                Button("Detect Again") { model.detectAgain() }.disabled(model.phase != .listening)
             }
             Divider()
-            Button("Add a Language…") {
-                settingsTab = .models
-                openSettings()
-            }
+        }
+        ForEach(model.languages) { language in
+            Button(model.label(language)) { model.languageID = language.id }
+        }
+        Divider()
+        Button("Add a Language…") {
+            settingsTab = .models
+            NSApp.activate()
+            openSettings()
+        }
+    }
+}
+
+private struct LanguageMenu: View {
+    let showTitle: Bool
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        Menu {
+            LanguageChoices()
         } label: {
             MenuLabel(title: model.languageLabel, icon: "character.bubble", showTitle: showTitle)
         }

@@ -23,6 +23,8 @@ open build/LiveScribe.app
 - **Settings > Appearance:** the theme (Solid, Frosted, Liquid Glass, or Transparent), light or dark mode, the accent color, the text size, and the window options. Liquid Glass needs macOS 26. The palette button in the window has the same themes.
 - **Focus mode** (Shift-Cmd-F): while the app listens, old text is dim and the controls hide. Move the pointer over the window to show them.
 - **Small window:** make the window small (280 x 120 or more) to use it as captions above other apps. While the app listens, the controls hide. Turn on **Keep on Top** to see it on all desktops.
+- **Menu bar icon:** start or stop, select the sound and the language, and show the window. While the app listens, this icon and the Dock icon are red.
+- When you close the window, the app continues. To stop it, select **Quit LiveScribe** (Cmd-Q).
 - **Start or stop from any app:** press Control-Option-Cmd-R. You can change or remove this shortcut in the settings.
 - **Settings > Models:** download and remove models. There are 38 models, 28 to 37 MB each.
 - The app does not keep the transcript after it closes. Use **Save** (Cmd-S) or **Copy All**.

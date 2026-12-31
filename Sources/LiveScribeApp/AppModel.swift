@@ -19,7 +19,9 @@ final class AppModel: ObservableObject {
         var settingsPage: URL?
     }
 
-    @Published private(set) var phase = Phase.stopped
+    @Published private(set) var phase = Phase.stopped {
+        didSet { NSApp.applicationIconImage = phase == .listening ? StatusIcon.dockListening : nil }
+    }
     @Published private(set) var lines: [Line] = []
     @Published private(set) var liveText = ""
     @Published private(set) var levels = [Float](repeating: 0, count: 24)
@@ -51,6 +53,7 @@ final class AppModel: ObservableObject {
     private var transcriber: Transcriber?
     private var liveSince: Date?
     private var restartWanted = false
+    private var appObservers: [NSObjectProtocol] = []
     private var downloadTasks: [String: Task<Void, Never>] = [:]
 
     init() {
@@ -66,6 +69,12 @@ final class AppModel: ObservableObject {
         if catalog == nil { notice = Notice(text: "The model list is missing. Build the app again with build-app.sh.", isError: true) }
         hotKey.action = { [weak self] in self?.toggle() }
         refresh()
+        // The menu bar menu can open while this app is not active, so the list of apps must stay correct.
+        appObservers = [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification].map {
+            NSWorkspace.shared.notificationCenter.addObserver(forName: $0, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.refresh() }
+            }
+        }
     }
 
     // MARK: Choices
