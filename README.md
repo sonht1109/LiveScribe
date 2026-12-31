@@ -106,7 +106,7 @@ flowchart LR
 | `Sources/CTinyASR/` | The tinyasr and tinylid C headers, so that Swift can call the library |
 | `setup.sh`, `models.txt` | Compile the library and download the models. `models.txt` has the address and the hash of each model |
 | `build-app.sh`, `test.sh` | Make the app, and run the tests |
-| `release.sh` | Packs `LiveScribe.dmg` and `LiveScribe.zip`, and publishes them on GitHub: `./release.sh 1.0.0` |
+| `release.sh` | Packs `LiveScribe.dmg` and `LiveScribe.zip`, and publishes them on GitHub: `./release.sh 0.1.0` |
 | `make-certificate.sh` | Makes the local certificate that signs the app |
 
 ### How the text is made

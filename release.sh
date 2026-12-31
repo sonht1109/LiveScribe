@@ -1,7 +1,7 @@
 #!/bin/bash
 # Tests and builds the app, packs it, and publishes it on GitHub.
-# Usage: ./release.sh 1.0.0          publishes v1.0.0 from the main branch
-#        ./release.sh 1.0.0 --pack   only makes the files in the "build" folder
+# Usage: ./release.sh 0.1.0          publishes v0.1.0 from the main branch
+#        ./release.sh 0.1.0 --pack   only makes the files in the "build" folder
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -9,7 +9,7 @@ fail() { echo "$1" >&2; exit 1; }
 
 version=${1:-}
 mode=${2:-}
-[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Usage: ./release.sh 1.0.0 [--pack]"
+[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Usage: ./release.sh 0.1.0 [--pack]"
 [[ -z $mode || $mode == --pack ]] || fail "Unknown option: $mode"
 tag="v$version"
 
