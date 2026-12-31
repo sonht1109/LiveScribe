@@ -76,7 +76,7 @@ struct TranscriptView: View {
                 settingsTab = .models
                 openSettings()
             }
-        } else if compact, model.lines.isEmpty, model.liveText.isEmpty {
+        } else if compact, model.lines.isEmpty, !model.hasLiveText {
             Text(listening ? "Listening…" : "Ready").font(.title3).foregroundStyle(.secondary)
         } else if model.languages.isEmpty {
             ContentUnavailableView {
@@ -90,7 +90,7 @@ struct TranscriptView: View {
                 }
                 .buttonStyle(.borderedProminent)
             }
-        } else if model.lines.isEmpty, model.liveText.isEmpty {
+        } else if model.lines.isEmpty, !model.hasLiveText {
             ContentUnavailableView {
                 Label(
                     model.phase == .listening ? "Listening…" : "Ready",
@@ -109,11 +109,12 @@ struct TranscriptView: View {
         FollowingScrollView {
             LazyVStack(alignment: .leading, spacing: textSize * 0.7) {
                 ForEach(model.lines) { line in
-                    let newest = model.liveText.isEmpty && line.id == model.lines.last?.id
+                    let newest = !model.hasLiveText && line.id == model.lines.last?.id
                     row(time: line.time, text: line.text).opacity(focused && !newest ? 0.4 : 1)
                 }
-                if !model.liveText.isEmpty {
-                    row(time: nil, text: model.liveText).foregroundStyle(hideControls ? .primary : .secondary)
+                if model.hasLiveText {
+                    FastView(source: model.liveText) { row(time: nil, text: $0) }
+                        .foregroundStyle(hideControls ? .primary : .secondary)
                 }
             }
             .frame(maxWidth: 820, alignment: .leading)
@@ -214,6 +215,14 @@ struct TranscriptView: View {
     }
 }
 
+/// Draws only its own content again when the value changes.
+private struct FastView<Value, Content: View>: View {
+    @ObservedObject var source: FastValue<Value>
+    @ViewBuilder let content: (Value) -> Content
+
+    var body: some View { content(source.value) }
+}
+
 /// Shows the end of the content after new text or a new window size, but not when the user scrolls up.
 /// `defaultScrollAnchor` alone loses the end when the window becomes smaller.
 private struct FollowingScrollView<Content: View>: View {
@@ -304,7 +313,7 @@ private struct ControlBar: View {
             LanguageMenu(showTitle: showTitles)
             Spacer(minLength: 0)
             if model.phase == .listening {
-                if showLevel { LevelMeter(levels: model.levels) }
+                if showLevel { FastView(source: model.levels) { LevelMeter(levels: $0) } }
                 if showTimer, let start = model.startedAt {
                     Text(start, style: .timer).monospacedDigit().foregroundStyle(.secondary).fixedSize()
                 }

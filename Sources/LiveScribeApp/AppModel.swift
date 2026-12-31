@@ -7,6 +7,15 @@ struct Line: Identifiable {
     let text: String
 }
 
+/// A value that changes many times each second. It is not in `AppModel`,
+/// because each change there draws the full transcript again.
+@MainActor
+final class FastValue<Value>: ObservableObject {
+    @Published fileprivate(set) var value: Value
+
+    init(_ value: Value) { self.value = value }
+}
+
 /// The state of the app. The settings stay after the app closes.
 @MainActor
 final class AppModel: ObservableObject {
@@ -23,8 +32,9 @@ final class AppModel: ObservableObject {
         didSet { NSApp.applicationIconImage = phase == .listening ? StatusIcon.dockListening : nil }
     }
     @Published private(set) var lines: [Line] = []
-    @Published private(set) var liveText = ""
-    @Published private(set) var levels = [Float](repeating: 0, count: 24)
+    @Published private(set) var hasLiveText = false
+    let liveText = FastValue("")
+    let levels = FastValue([Float](repeating: 0, count: 24))
     /// The language that "Auto" found in this session.
     @Published private(set) var detected: Language?
     @Published private(set) var startedAt: Date?
@@ -196,7 +206,7 @@ final class AppModel: ObservableObject {
         Task {
             await Task.detached(priority: .userInitiated) { transcriber.stop() }.value
             commitLiveText()
-            levels = levels.map { _ in 0 }
+            levels.value = levels.value.map { _ in 0 }
             startedAt = nil
             phase = .stopped
             if restartWanted {
@@ -221,7 +231,7 @@ final class AppModel: ObservableObject {
         case .events(let events): events.forEach(receive)
         case .level(let level):
             guard phase == .listening else { return }
-            levels = levels.dropFirst() + [level]
+            levels.value = levels.value.dropFirst() + [level]
             if level > 0, notice?.settingsPage != nil { notice = nil }
         case .note(let note):
             var page: URL?
@@ -239,20 +249,23 @@ final class AppModel: ObservableObject {
             let text = joined(event.words ?? [])
             guard !text.isEmpty else { return }
             lines.append(Line(time: liveSince ?? Date(), text: text))
-            liveSince = nil
-            liveText = ""
-        case "partial":
-            liveText = joined((event.open ?? []) + (event.tail ?? []))
-            if liveText.isEmpty { liveSince = nil } else if liveSince == nil { liveSince = Date() }
+            setLiveText("")
+        case "partial": setLiveText(joined((event.open ?? []) + (event.tail ?? [])))
         default: break
         }
     }
 
+    private func setLiveText(_ text: String) {
+        liveText.value = text
+        if text.isEmpty { liveSince = nil } else if liveSince == nil { liveSince = Date() }
+        // An equal value also draws the views again.
+        if hasLiveText == text.isEmpty { hasLiveText = !text.isEmpty }
+    }
+
     /// Normally the last event of a session makes all text final. This keeps the text if it does not.
     private func commitLiveText() {
-        if !liveText.isEmpty { lines.append(Line(time: liveSince ?? Date(), text: liveText)) }
-        liveText = ""
-        liveSince = nil
+        if hasLiveText { lines.append(Line(time: liveSince ?? Date(), text: liveText.value)) }
+        setLiveText("")
     }
 
     private static func settingsPage(_ source: Transcriber.Source) -> URL? {
