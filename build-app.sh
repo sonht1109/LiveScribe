@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds LiveScribe.app in the "build" folder.
+# Builds LiveScribe.app in the "build" folder. VERSION=1.2.3 sets the version.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -11,7 +11,13 @@ app=build/LiveScribe.app
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp .build/release/LiveScribeApp "$app/Contents/MacOS/LiveScribe"
+# The debug symbols contain the folder names of this Mac.
+strip -S -x "$app/Contents/MacOS/LiveScribe"
 cp Info.plist "$app/Contents/"
+if [ -n "${VERSION:-}" ]; then
+  plutil -replace CFBundleShortVersionString -string "$VERSION" "$app/Contents/Info.plist"
+  plutil -replace CFBundleVersion -string "$VERSION" "$app/Contents/Info.plist"
+fi
 cp models.txt AppIcon.icns vendor/LICENSE.tinyasr "$app/Contents/Resources/"
 
 # With a fixed certificate, macOS keeps the sound permission after a new build.

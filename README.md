@@ -4,7 +4,23 @@
 
 Live speech to text for macOS 14.4 or later, with [tinyasr](https://github.com/dkaraush/tinyasr). It runs on this Mac only. It does not translate.
 
+<p align="center"><img src="docs/window.png" width="760" alt="The LiveScribe window: final text with times, live text, and the bar with the sound, the language, and the Stop button"></p>
+
+- Changes the sound of all apps, of one app, or of the microphone to text.
+- Has 38 language models, and can find the language itself.
+- Your sound and text stay on this Mac. You do not need an account.
+
+| Small window, as captions | Icon: stopped | Icon: listening |
+|---|---|---|
+| <img src="docs/captions.png" width="420" alt="A small window that shows only the newest text"> | <img src="docs/logo.png" width="96" alt="Dark icon with red waves"> | <img src="docs/logo-listening.png" width="96" alt="Red icon with white waves"> |
+
 ## Install
+
+Download `LiveScribe.dmg` from [Releases](https://github.com/sonht1109/LiveScribe/releases), open it, and drag **LiveScribe** to Applications. You need a Mac with an Apple chip.
+
+Apple did not check this app, so macOS blocks the first start. Open **System Settings > Privacy & Security**, and click **Open Anyway**. Then download a language model in **Settings > Models**.
+
+## Build from the source
 
 ```sh
 ./setup.sh en-es-it-pt      # compiles tinyasr and downloads a model. Without a name, it shows a menu
@@ -90,6 +106,7 @@ flowchart LR
 | `Sources/CTinyASR/` | The tinyasr and tinylid C headers, so that Swift can call the library |
 | `setup.sh`, `models.txt` | Compile the library and download the models. `models.txt` has the address and the hash of each model |
 | `build-app.sh`, `test.sh` | Make the app, and run the tests |
+| `release.sh` | Packs `LiveScribe.dmg` and `LiveScribe.zip`, and publishes them on GitHub: `./release.sh 1.0.0` |
 | `make-certificate.sh` | Makes the local certificate that signs the app |
 
 ### How the text is made
