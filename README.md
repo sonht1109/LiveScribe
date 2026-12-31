@@ -18,6 +18,7 @@ open build/LiveScribe.app
 ## Use the app
 
 - Select the sound and the language in the bar at the bottom. Then press **Start** (Cmd-R).
+- **Auto language:** select **Auto** in the language menu. The app finds the language from the first seconds of speech, so the first text comes later. It selects only from the models on this Mac. If the language is not clear, it uses English. It selects one time for each start. If the speaker changes the language, select **Detect Again**.
 - **Settings > General:** the sound source (all apps, one app, or the microphone), the language, and the shortcut to start or stop.
 - **Settings > Appearance:** the theme (Solid, Frosted, Liquid Glass, or Transparent), light or dark mode, the accent color, the text size, and the window options. Liquid Glass needs macOS 26. The palette button in the window has the same themes.
 - **Focus mode** (Shift-Cmd-F): while the app listens, old text is dim and the controls hide. Move the pointer over the window to show them.
@@ -41,6 +42,7 @@ swift build -c release
 .build/release/livescribe --lang en                  # all the sound that the Mac plays
 .build/release/livescribe --lang en --app Chrome     # only one app
 .build/release/livescribe --lang vi --source mic     # the microphone
+.build/release/livescribe --lang auto                # finds the language
 .build/release/livescribe --lang th > notes.txt      # keeps only final text
 ```
 
@@ -79,10 +81,11 @@ flowchart LR
 | `Sources/LiveScribeCore/Capture.swift` | Captures system sound or the microphone, and resamples it |
 | `Sources/LiveScribeCore/AudioApp.swift` | Finds an app and all its audio processes |
 | `Sources/LiveScribeCore/Recognizer.swift` | Swift wrapper for the tinyasr C API. Decodes its JSON events |
+| `Sources/LiveScribeCore/AutoRecognizer.swift` | Finds the language with tinylid, and then starts the recognizer for it |
 | `Sources/LiveScribeCore/Models.swift` | Reads `models.txt`. Downloads, checks, and removes models |
 | `Sources/LiveScribeApp/` | The app (SwiftUI). `AppModel.swift` has the state, the other files have the views |
 | `Sources/livescribe/` | The command line tool |
-| `Sources/CTinyASR/` | The tinyasr C header, so that Swift can call the library |
+| `Sources/CTinyASR/` | The tinyasr and tinylid C headers, so that Swift can call the library |
 | `setup.sh`, `models.txt` | Compile the library and download the models. `models.txt` has the address and the hash of each model |
 | `build-app.sh`, `test.sh` | Make the app, and run the tests |
 | `make-certificate.sh` | Makes the local certificate that signs the app |
@@ -114,11 +117,12 @@ Browsers play sound from helper processes. `AudioApp` asks macOS which app owns 
 |---|---|
 | Model missing, unknown language, or app not open | Stops with a message |
 | Download fails, or the model has a wrong hash | Deletes the file and shows the error. The app gives a button to try again |
+| Language not clear, or language detector missing | Uses English and shows a message. Without an English model, uses the best guess or the first language |
 | Audio device changes | Starts the capture again, with three tries. Then stops |
 | Mac too slow (more than 10 s of sound waits) | Drops new sound and shows a message |
 | No sound, or sound without text | Shows a hint and continues |
 
 ### Security
 
-- The app uses the network only when you press **Download** in the settings. It gets files only from the address in `models.txt`. Your sound and text stay on this Mac.
+- The app uses the network only when you press **Download** in the settings, or when you start **Auto** for the first time (language detector, 4 MB). It gets files only from the address in `models.txt`. Your sound and text stay on this Mac.
 - The versions of tinyasr and its models are fixed. `setup.sh` and the app check the hash of each model. Review the new code before you change the versions.

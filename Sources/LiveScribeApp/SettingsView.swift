@@ -51,7 +51,11 @@ private struct GeneralSettings: View {
                         .font(.callout).foregroundStyle(.secondary)
                 }
                 Picker("Language", selection: $model.languageID) {
-                    if model.languages.isEmpty { Text("No model").tag(String?.none) }
+                    if model.languages.isEmpty {
+                        Text("No model").tag(String?.none)
+                    } else {
+                        Text("Auto").tag(String?.some(AppModel.auto))
+                    }
                     ForEach(model.languages) { Text(model.label($0)).tag(String?.some($0.id)) }
                 }
             }

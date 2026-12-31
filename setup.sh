@@ -86,4 +86,5 @@ if [ ! -f vendor/libtinyasr.a ]; then
 fi
 
 download silero_vad.onnx
+download tinylid.bin
 for model in "${selected[@]}"; do download "$model.tzf"; done

@@ -23,6 +23,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var lines: [Line] = []
     @Published private(set) var liveText = ""
     @Published private(set) var levels = [Float](repeating: 0, count: 24)
+    /// The language that "Auto" found in this session.
+    @Published private(set) var detected: Language?
     @Published private(set) var startedAt: Date?
     @Published var notice: Notice?
 
@@ -40,6 +42,9 @@ final class AppModel: ObservableObject {
         }
     }
     @Published var languageID: String? { didSet { save(languageID, "language"); restartIfNeeded(oldValue != languageID) } }
+
+    /// A value for `languageID`.
+    static let auto = "auto"
 
     let hotKey = HotKey()
     let catalog: Catalog?
@@ -70,7 +75,15 @@ final class AppModel: ObservableObject {
             .sorted { ($0.name, $0.model) < ($1.name, $1.model) }
     }
 
+    /// `nil` for "Auto" too.
     var language: Language? { languages.first { $0.id == languageID } }
+
+    var isAuto: Bool { languageID == Self.auto && !languages.isEmpty }
+
+    var languageLabel: String {
+        if isAuto { return detected.map { "Auto (\($0.name))" } ?? "Auto" }
+        return language.map(label) ?? "No language"
+    }
 
     /// Two models can have the same language. Then the label shows the model too.
     func label(_ language: Language) -> String {
@@ -97,7 +110,7 @@ final class AppModel: ObservableObject {
         if apps != openApps { openApps = apps }
         let files = ModelFiles.installed()
         if files != installed { installed = files }
-        if language == nil { languageID = (languages.first { $0.code == "en" } ?? languages.first)?.id }
+        if language == nil, !isAuto { languageID = (languages.first { $0.code == "en" } ?? languages.first)?.id }
     }
 
     // MARK: Listening
@@ -112,7 +125,8 @@ final class AppModel: ObservableObject {
 
     private func start() {
         guard phase == .stopped else { return }
-        guard let language else {
+        let (language, languages, isAuto) = (language, languages, isAuto)
+        guard language != nil || isAuto else {
             notice = Notice(text: "Download a model first.", isError: true)
             return
         }
@@ -123,14 +137,27 @@ final class AppModel: ObservableObject {
         let source: Transcriber.Source = sourceKind == .microphone ? .microphone : .system(sourceKind == .oneApp ? app : nil)
         phase = .starting
         notice = nil
+        detected = nil
         Task {
+            // If this fails, the session uses the fallback language and shows a note.
+            if isAuto, languages.count > 1, let catalog { try? await ModelFiles.downloadLanguageDetector(from: catalog) }
             // The model load and the permission question can take some time.
             let result = await Task.detached(priority: .userInitiated) { () -> Result<Transcriber, Error> in
                 Result {
-                    let recognizer = try Recognizer(
-                        modelPath: ModelFiles.path(language.model),
-                        vadPath: ModelFiles.folder.appending(path: ModelFiles.speechDetector).path,
-                        language: language.code)
+                    let recognizer: any Recognizing
+                    if let language {
+                        recognizer = try Recognizer(
+                            modelPath: ModelFiles.path(language.model),
+                            vadPath: ModelFiles.folder.appending(path: ModelFiles.speechDetector).path,
+                            language: language.code)
+                    } else {
+                        recognizer = AutoRecognizer(languages: languages, folder: ModelFiles.folder) { found, note in
+                            DispatchQueue.main.async {
+                                self.detected = found
+                                if let note { self.notice = Notice(text: note) }
+                            }
+                        }
+                    }
                     let transcriber = Transcriber(recognizer, source: source) { update in
                         DispatchQueue.main.async { self.receive(update) }
                     }
@@ -169,6 +196,9 @@ final class AppModel: ObservableObject {
             }
         }
     }
+
+    /// "Auto" selects the language one time in a session.
+    func detectAgain() { restartIfNeeded(isAuto) }
 
     /// A session has one source and one language, so a change needs a new session.
     private func restartIfNeeded(_ changed: Bool) {
@@ -249,7 +279,12 @@ final class AppModel: ObservableObject {
 
     // MARK: Models
 
-    func isInUse(_ model: Model) -> Bool { phase != .stopped && language?.model == model.name }
+    func isInUse(_ model: Model) -> Bool {
+        guard phase != .stopped else { return false }
+        // Before the result, "Auto" can select each model.
+        guard let used = isAuto ? detected : language else { return true }
+        return used.model == model.name
+    }
 
     func download(_ model: Model) {
         guard let catalog, downloadTasks[model.name] == nil else { return }

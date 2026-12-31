@@ -9,6 +9,7 @@ let usage = """
                 FILE: an audio file, for tests
       --app     capture only this app, for example Chrome (default: all apps)
       --lang    one language code, for example en, vi, th (default: en)
+                auto: finds the language from the first seconds of speech
       --model   a model name, if more than one model has the language
       --models  the folder with the models (default: the models of the LiveScribe app)
 
@@ -32,10 +33,25 @@ let source = options["--source"]!, language = options["--lang"]!, folder = optio
 let appName = options["--app"]!
 if !appName.isEmpty, source != "system" { fail("Use --app only with --source system.") }
 
+func modelNames() -> [String] {
+    let files = (try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? []
+    return files.filter { $0.hasSuffix(".tzf") }.map { String($0.dropLast(4)) }.sorted()
+}
+
+func makeAutoRecognizer() -> AutoRecognizer {
+    let wanted = options["--model"]!
+    let languages = modelNames().filter { wanted.isEmpty || $0 == wanted }.flatMap { model in
+        model.split(separator: "-").map { Language(code: String($0), name: String($0), model: model) }
+    }
+    if languages.isEmpty { fail("No model \(wanted) in \(folder). To get one, run ./setup.sh") }
+    return AutoRecognizer(languages: languages, folder: URL(filePath: folder)) { found, note in
+        Terminal.note(note ?? "The language is \(found.code) (model \(found.model)).")
+    }
+}
+
 /// Model names are language codes, for example "en-ru-uk". A variant such as "uz-Cyrl" uses the "uz" model.
 func findModel() -> String {
-    let files = (try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? []
-    let models = files.filter { $0.hasSuffix(".tzf") }.map { String($0.dropLast(4)) }.sorted()
+    let models = modelNames()
     let wanted = options["--model"]!
     let base = language.lowercased().split(separator: "-").first ?? ""
     let found = wanted.isEmpty ? models.filter { $0.split(separator: "-").contains(base) } : models.filter { $0 == wanted }
@@ -60,9 +76,17 @@ func show(_ update: Transcriber.Update) {
 
 do {
     let app = appName.isEmpty ? nil : try AudioApp(matching: appName)
-    let model = findModel()
-    let recognizer = try Recognizer(
-        modelPath: "\(folder)/\(model).tzf", vadPath: "\(folder)/\(ModelFiles.speechDetector)", language: language)
+    let recognizer: any Recognizing
+    let description: String
+    if language == "auto" {
+        recognizer = makeAutoRecognizer()
+        description = "automatic language"
+    } else {
+        let model = findModel()
+        recognizer = try Recognizer(
+            modelPath: "\(folder)/\(model).tzf", vadPath: "\(folder)/\(ModelFiles.speechDetector)", language: language)
+        description = "language \(language), model \(model)"
+    }
 
     if source != "system", source != "mic" {
         let samples = try readAudioFile(source)
@@ -77,7 +101,7 @@ do {
     let transcriber = Transcriber(recognizer, source: source == "mic" ? .microphone : .system(app), onUpdate: show)
     try transcriber.start()
     let place = source == "mic" ? "the microphone" : app?.name ?? "all apps"
-    Terminal.note("Listening to \(place) (language \(language), model \(model)). Press Ctrl-C to stop.")
+    Terminal.note("Listening to \(place) (\(description)). Press Ctrl-C to stop.")
 
     let signals = [SIGINT, SIGTERM].map { number in
         signal(number, SIG_IGN)

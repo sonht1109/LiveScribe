@@ -323,7 +323,7 @@ private struct ControlBar: View {
             .buttonBorderShape(.capsule)
             .controlSize(.large)
             .tint(model.phase == .listening ? .red : accent.color)
-            .disabled(model.phase == .starting || model.phase == .stopping || model.language == nil)
+            .disabled(model.phase == .starting || model.phase == .stopping || model.languages.isEmpty)
         }
     }
 }
@@ -381,6 +381,13 @@ private struct LanguageMenu: View {
 
     var body: some View {
         Menu {
+            if !model.languages.isEmpty {
+                Button("Auto") { model.languageID = AppModel.auto }
+                if model.isAuto {
+                    Button("Detect Again") { model.detectAgain() }.disabled(model.phase != .listening)
+                }
+                Divider()
+            }
             ForEach(model.languages) { language in
                 Button(model.label(language)) { model.languageID = language.id }
             }
@@ -390,7 +397,7 @@ private struct LanguageMenu: View {
                 openSettings()
             }
         } label: {
-            MenuLabel(title: model.language.map(model.label) ?? "No language", icon: "character.bubble", showTitle: showTitle)
+            MenuLabel(title: model.languageLabel, icon: "character.bubble", showTitle: showTitle)
         }
         .menuStyle(.borderlessButton)
         .tint(.primary)

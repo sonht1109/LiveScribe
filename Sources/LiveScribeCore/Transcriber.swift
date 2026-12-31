@@ -37,7 +37,7 @@ package final class Transcriber {
         case failed(String)
     }
 
-    private let recognizer: Recognizer
+    private let recognizer: any Recognizing
     private let source: Source
     private let capture: Capture
     private let onUpdate: (Update) -> Void
@@ -57,7 +57,7 @@ package final class Transcriber {
     private var peakSamples = 0
 
     /// `onUpdate` runs on background queues. It must not call `stop` directly.
-    package init(_ recognizer: Recognizer, source: Source, onUpdate: @escaping (Update) -> Void) {
+    package init(_ recognizer: any Recognizing, source: Source, onUpdate: @escaping (Update) -> Void) {
         self.recognizer = recognizer
         self.source = source
         self.onUpdate = onUpdate
@@ -120,6 +120,9 @@ package final class Transcriber {
             let events = try body()
             if !events.isEmpty { onUpdate(.events(events)) }
             return events
+        } catch let error as AppError {
+            onUpdate(.failed(error.description))
+            return []
         } catch {
             onUpdate(.failed("Cannot read the result: \(error)"))
             return []
@@ -135,7 +138,7 @@ package final class Transcriber {
     }
 
     private func hintIfNoText(_ events: [Event], _ samples: [Float]) {
-        guard let count = soundWithoutText else { return }
+        guard !recognizer.isDetecting, let count = soundWithoutText else { return }
         if events.contains(where: { !($0.words ?? []).isEmpty || !($0.open ?? []).isEmpty || !($0.tail ?? []).isEmpty }) {
             soundWithoutText = nil
         } else if samples.contains(where: { abs($0) > 0.01 }) {

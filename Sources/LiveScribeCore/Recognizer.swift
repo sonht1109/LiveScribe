@@ -11,6 +11,10 @@ package struct Word: Decodable {
     package let start: Double
     package let end: Double
     package let join: Bool?
+
+    func shifted(by seconds: Double) -> Word {
+        Word(text: text, start: start + seconds, end: end + seconds, join: join)
+    }
 }
 
 package struct Event: Decodable {
@@ -18,6 +22,11 @@ package struct Event: Decodable {
     package let words: [Word]?
     package let open: [Word]?
     package let tail: [Word]?
+
+    func shifted(by seconds: Double) -> Event {
+        func move(_ words: [Word]?) -> [Word]? { words?.map { $0.shifted(by: seconds) } }
+        return Event(type: type, words: move(words), open: move(open), tail: move(tail))
+    }
 }
 
 package func joined(_ words: [Word]) -> String {
@@ -28,8 +37,16 @@ package func joined(_ words: [Word]) -> String {
 }
 
 /// One live session. Not thread-safe: use it from one queue.
-package final class Recognizer {
+package final class Recognizer: Recognizing {
     package static let sampleRate = 16_000.0
+    static let fastCores: UInt32 = {
+        var cores: Int32 = 0
+        var size = MemoryLayout<Int32>.size
+        sysctlbyname("hw.perflevel0.physicalcpu", &cores, &size, nil, 0)
+        return UInt32(max(cores, 1))
+    }()
+
+    package let isDetecting = false
     private let models: OpaquePointer
     private let session: OpaquePointer
 
@@ -38,10 +55,7 @@ package final class Recognizer {
         guard let models = tinyasr_load_file(modelPath, vadPath, &error, error.count) else {
             throw AppError("Cannot load the model \(modelPath): \(String(cString: error))")
         }
-        var cores: Int32 = 0
-        var size = MemoryLayout<Int32>.size
-        sysctlbyname("hw.perflevel0.physicalcpu", &cores, &size, nil, 0)
-        tinyasr_set_threads(models, UInt32(max(cores, 1)))
+        tinyasr_set_threads(models, Self.fastCores)
         guard let session = tinyasr_session_new(models, language, nil, 0, 0, &error, error.count) else {
             tinyasr_free(models)
             throw AppError("Cannot start recognition: \(String(cString: error))")

@@ -28,6 +28,7 @@ f3953e13b986071c11fc333ae6d9ca973fc0a67e9364fb5203e4ac7082e8d234 36 nl-sv-no-da-
 66ecf9a7b787e9dc77e8b1eb56357e38f309101ea8c531825b34961f8da891fd 30 pl-cs-sk.tzf Polish, Czech, Slovak
 3ded1e7a2330cf38ebabbf1521d90f91ab6f3c32fbf01be009910fc190546d91 35 ro-sq.tzf Romanian, Albanian
 4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13 1 silero_vad.onnx Speech detector
+40237963d6012b31ac8a62a3efe887f0a1a1a07ed6dd99bf0b3e48b739029876 4 tinylid.bin Language detector
 650a602c38c3472f0edc7aed79419fa059dc1b8887dc2e49e2333503add04853 36 ta-te-kn-ml.tzf Tamil, Telugu, Kannada, Malayalam
 362f72d70df36b7c7dfeb78b440165d2c3035468dcb39eed0997aa371ebe2f69 35 tg.tzf Tajik
 0293cfe94a3a344c308365e348570427d6436f7bcc737da961d69eedc4c2b7d8 35 th-lo.tzf Thai, Lao

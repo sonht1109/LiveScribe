@@ -9,6 +9,7 @@ private let list = URL(filePath: #filePath).deletingLastPathComponent().appendin
     let catalog = try Catalog(String(contentsOf: list, encoding: .utf8))
     #expect(catalog.models.count == 38)
     #expect(catalog.address.scheme == "https")
+    #expect(catalog.languageDetectorHash.count == 64)
     for model in catalog.models {
         // Each language code must have a name.
         #expect(model.languages.count == model.name.split(separator: "-").count)
