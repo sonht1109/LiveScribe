@@ -145,3 +145,7 @@ Browsers play sound from helper processes. `AudioApp` asks macOS which app owns 
 
 - The app uses the network only when you press **Download** in the settings, or when you start **Auto** for the first time (language detector, 4 MB). It gets files only from the address in `models.txt`. Your sound and text stay on this Mac.
 - The versions of tinyasr and its models are fixed. `setup.sh` and the app check the hash of each model. Review the new code before you change the versions.
+
+## License
+
+LiveScribe uses the [MIT license](LICENSE). tinyasr and its models use the [Apache 2.0 license](vendor/LICENSE.tinyasr).
